@@ -57,7 +57,7 @@ export const DCEntrySingleView = () => {
         background: '#71717a',
         minHeight: '100vh',
         overflowY: 'auto',
-        padding: '12px 14px 40px 14px',
+        padding: '12px 14px 0 14px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -129,10 +129,10 @@ export const DCEntrySingleView = () => {
           justifyContent: 'center',
           alignItems: 'flex-start',
           overflow: 'auto',
-          padding: '1.5rem 1rem',
+          padding: '1.5rem 1rem 0 1rem',
         }}
       >
-        <div style={{ boxShadow: '0 4px 18px rgba(0,0,0,0.25)', background: '#fff', width: '100%', maxWidth: '760px', display: 'flex' }}>
+        <div style={{ background: '#fff', width: '100%', maxWidth: '760px', display: 'flex' }}>
           <DeliveryChallanPrint data={challanData} />
         </div>
       </div>

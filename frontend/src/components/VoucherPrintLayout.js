@@ -52,8 +52,12 @@ const sheetBox = {
 
 const dcSheetBox = {
   ...sheetBox,
-  padding: '18px 24px 18px 24px',
+  border: 'none',
+  borderTop: '1.4px solid #000',
+  borderLeft: '1.4px solid #000',
+  padding: '18px 24px 0 24px',
   minHeight: 'auto',
+  height: 'auto',
 };
 
 const uLine = {
@@ -79,7 +83,7 @@ export const VoucherHeader = () => (
         src="/royal-bikes-logo.png.jpeg"
         onError={(e) => { e.target.src = '/royal_bikes_logo.svg'; }}
         alt="Royal Bikes"
-        style={{ height: '78px', width: '98px', objectFit: 'contain', flexShrink: 0 }}
+        style={{ height: '110px', width: '140px', objectFit: 'contain', flexShrink: 0 }}
       />
       <div style={{ flex: 1 }}>
         <div style={{ fontSize: '1.75rem', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.05em', lineHeight: 1.15, color: '#000', fontFamily: F }}>
@@ -108,7 +112,7 @@ export const VoucherHeader = () => (
     </div>
 
     {/* Divider Line stretching full width to touch the outer borders */}
-    <div style={{ borderTop: '1.4px solid #000', margin: '10px -24px 14px -24px' }} />
+    <div className="voucher-header-divider" style={{ borderTop: '1.4px solid #000', margin: '10px -24px 14px -24px' }} />
   </>
 );
 
@@ -120,7 +124,7 @@ export const VoucherFooter = ({ companySign = '', leftLabel = 'Authorised Signat
         {companySign}
       </div>
     ) : null}
-    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.96rem', fontWeight: 500, color: '#000', fontFamily: F, paddingBottom: '2px' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.96rem', fontWeight: 500, color: '#000', fontFamily: F, paddingBottom: 0 }}>
       <div>{leftLabel}</div>
       <div>{rightLabel}</div>
     </div>
@@ -154,12 +158,12 @@ export const DeliveryChallanPrint = ({ data = {} }) => {
   const formattedDate = rawDate.replace(/-/g, '/');
 
   return (
-    <div className="printable-dc-sheet printable-voucher-sheet" style={dcSheetBox}>
+    <div className="printable-dc-sheet printable-voucher-sheet printable-dc-only" style={dcSheetBox}>
       <div>
         <VoucherHeader />
 
         {/* DC No | DELIVERY CHALLAN | Date */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', fontFamily: F }}>
+        <div className="dc-section-gap" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', fontFamily: F }}>
           <div style={{ fontSize: '1.04rem', fontWeight: 'bold', color: '#000' }}>DC No: {dcNo}</div>
           <div style={{ backgroundColor: '#000', color: '#fff', padding: '5px 32px', fontWeight: 'bold', fontSize: '1.1rem', letterSpacing: '0.06em', textTransform: 'uppercase', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact', fontFamily: F }}>
             DELIVERY CHALLAN
@@ -169,28 +173,28 @@ export const DeliveryChallanPrint = ({ data = {} }) => {
 
         {/* Customer Details — Constrained to ~66% width matching reference */}
         <div style={{ fontFamily: F, fontSize: '15px', color: '#000', width: '66%', maxWidth: '66%' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
+          <div className="dc-row" style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
             <span style={{ fontWeight: 'bold', whiteSpace: 'nowrap', width: '140px' }}>Customer Name :</span>
             <span style={{ ...uLine, fontWeight: 'bold' }}>{data.customer_name || '\u00A0'}</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
+          <div className="dc-row" style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
             <span style={{ fontWeight: 'bold', whiteSpace: 'nowrap', width: '86px' }}>Address :</span>
             <span style={uLine}>{addr1 || '\u00A0'}</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
+          <div className="dc-row" style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
             <span style={{ ...uLine, paddingLeft: '4px' }}>{addr2 || '\u00A0'}</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
+          <div className="dc-row" style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
             <span style={{ ...uLine, paddingLeft: '4px' }}>{addr3 || '\u00A0'}</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
+          <div className="dc-row" style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
             <span style={{ fontWeight: 'bold', whiteSpace: 'nowrap', width: '70px' }}>Ph. No:</span>
             <span style={uLine}>{data.customer_phone || '\u00A0'}</span>
           </div>
         </div>
 
         {/* VEHICLE DETAILS, capsule with comma matching reference photo */}
-        <div style={{ textAlign: 'center', margin: '18px 0 14px 0' }}>
+        <div className="dc-section-gap" style={{ textAlign: 'center', margin: '18px 0 14px 0' }}>
           <span style={{ display: 'inline-block', border: '1.3px solid #000', borderRadius: '10px', padding: '5px 44px', fontWeight: 'bold', fontSize: '1.02rem', letterSpacing: '0.05em', textTransform: 'uppercase', fontFamily: F, color: '#000' }}>
             VEHICLE DETAILS,
           </span>
@@ -206,7 +210,7 @@ export const DeliveryChallanPrint = ({ data = {} }) => {
             ['Key No', data.key_no || ''],
             ['File No', data.file_no || data.reference_no || ''],
           ].map(([label, val]) => (
-            <div key={label} style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
+            <div className="dc-row" key={label} style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '10px' }}>
               <span style={{ fontWeight: 'bold', width: '100px', whiteSpace: 'nowrap' }}>{label}</span>
               <span style={{ width: '24px', textAlign: 'center', fontWeight: 'bold' }}>:</span>
               <span style={{ ...uLine, paddingLeft: '8px' }}>{val || '\u00A0'}</span>
@@ -215,7 +219,7 @@ export const DeliveryChallanPrint = ({ data = {} }) => {
         </div>
 
         {/* Customer Declaration Box with exact wording and comma */}
-        <div style={{ border: '1.2px solid #000', borderRadius: '6px', padding: '10px 14px', fontSize: '0.85rem', color: '#000', marginTop: '16px', lineHeight: 1.48, fontFamily: F }}>
+        <div className="dc-declaration" style={{ border: '1.2px solid #000', borderRadius: '6px', padding: '10px 14px', fontSize: '0.85rem', color: '#000', marginTop: '16px', lineHeight: 1.48, fontFamily: F }}>
           I am taking delivery of vehicle in good condition along with necessary fitting without registration on my own risk. IN case of any damage of Lose, I will be responsible
         </div>
       </div>

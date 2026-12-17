@@ -393,9 +393,22 @@ def create_bill():
         if Bill.query.filter_by(billing_id=billing_id).first():
             billing_id = _generate_billing_id()
 
+        # Safe vendor_id: only use DB id (small int), never a JS timestamp
+        raw_vendor_id = data.get('vendor_id')
+        safe_vendor_id = None
+        if vendor_obj:
+            safe_vendor_id = vendor_obj.id
+        elif raw_vendor_id is not None:
+            try:
+                v_int = int(raw_vendor_id)
+                if 0 < v_int < 2147483647:  # MySQL INT max
+                    safe_vendor_id = v_int
+            except (ValueError, TypeError):
+                pass
+
         bill = Bill(
             billing_id=billing_id,
-            vendor_id=vendor_obj.id if vendor_obj else data.get('vendor_id'),
+            vendor_id=safe_vendor_id,
             vendor_name=vendor_obj.name if vendor_obj else vendor_name.upper(),
             vendor_phone=str(data.get('vendor_phone') or (vendor_obj.phone if vendor_obj else '')).strip(),
             vendor_city=str(data.get('vendor_city') or (vendor_obj.city if vendor_obj else '')).strip(),
@@ -480,6 +493,20 @@ def update_bill(bill_id):
             return jsonify({'success': False, 'message': 'Vendor selection is required'}), 400
 
         vendor_obj = Vendor.query.filter(Vendor.name.ilike(vendor_name)).first()
+
+        # Safe vendor_id
+        raw_vendor_id = data.get('vendor_id')
+        safe_vendor_id = bill.vendor_id
+        if vendor_obj:
+            safe_vendor_id = vendor_obj.id
+        elif raw_vendor_id is not None:
+            try:
+                v_int = int(raw_vendor_id)
+                if 0 < v_int < 2147483647:
+                    safe_vendor_id = v_int
+            except (ValueError, TypeError):
+                pass
+
         fin = _compute_bill_financials(
             parsed_items,
             bill_discount=data.get('discount_amount', 0.0),
@@ -493,7 +520,7 @@ def update_bill(bill_id):
                 'message': f'Total amount (₹{fin["grand_total"]:.2f}) cannot be less than already paid amount (₹{bill.amount_paid:.2f})'
             }), 400
 
-        bill.vendor_id = vendor_obj.id if vendor_obj else bill.vendor_id
+        bill.vendor_id = safe_vendor_id
         bill.vendor_name = vendor_obj.name if vendor_obj else vendor_name.upper()
         bill.vendor_phone = str(data.get('vendor_phone') if 'vendor_phone' in data else (vendor_obj.phone if vendor_obj else bill.vendor_phone)).strip()
         bill.vendor_city = str(data.get('vendor_city') if 'vendor_city' in data else (vendor_obj.city if vendor_obj else bill.vendor_city)).strip()

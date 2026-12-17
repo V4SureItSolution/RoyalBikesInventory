@@ -111,48 +111,37 @@ export const BillingPrintLayout = ({ bill }) => {
         }
       `}</style>
 
-      {/* Company Header with Royal Bikes Logo */}
+      {/* Company Header - logo left, address right */}
       <div
         style={{
           flexShrink: 0,
           display: 'flex',
           justifyContent: 'space-between',
-          alignItems: 'center',
+          alignItems: 'flex-start',
           borderBottom: '2px solid #0f172a',
           paddingBottom: '10px',
           marginBottom: '10px',
           gap: '14px'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <img
-            src="/royal-quality-enterprises-logo.jpg"
-            alt="Royal Quality Enterprises"
-            style={{ height: '72px', width: 'auto', maxWidth: '210px', objectFit: 'contain', flexShrink: 0 }}
-          />
-          <div>
-            <h1 style={{ margin: 0, fontFamily: "'Times New Roman', Times, serif", fontSize: 'calc(1.3rem + 2px)', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#000', lineHeight: 1.15 }}>
-              Royal Quality Enterprises
-            </h1>
-            <div style={{ fontSize: '13px', color: '#334155', marginTop: '3px', lineHeight: 1.4 }}>
-              No. 52, Bharathiyar Street, Manali,
-            </div>
-            <div style={{ fontSize: '13px', color: '#334155', lineHeight: 1.4 }}>
-              Chennai, Chennai District, Tamil Nadu - 600068
-            </div>
+        <img
+          src="/royal-accessories-logo.png"
+          alt="Royal Accessories"
+          style={{ height: '90px', width: 'auto', maxWidth: '220px', objectFit: 'contain', flexShrink: 0 }}
+        />
+        <div style={{ textAlign: 'right' }}>
+          <h1 style={{ margin: 0, fontFamily: "'Times New Roman', Times, serif", fontSize: 'calc(1.3rem + 2px)', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#000', lineHeight: 1.15 }}>
+            Royal Enterprises
+          </h1>
+          <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a', marginTop: '4px', letterSpacing: '0.02em' }}>
+            Ph: 9677037270, 6369308779
           </div>
-        </div>
-
-        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-          {/* <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a', letterSpacing: '0.04em' }}>
-            
+          <div style={{ fontSize: '13px', color: '#334155', marginTop: '6px', lineHeight: 1.5 }}>
+            No. 52, Bharathiyar Street, Manali,
           </div>
-          <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#4f46e5', marginTop: '2px' }}>
-            {bill.billing_id}
-          </div> */}
-          {/* <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
-            Payment Status: <strong>{bill.payment_status || 'Pending'}</strong>
-          </div> */}
+          <div style={{ fontSize: '13px', color: '#334155', lineHeight: 1.5 }}>
+            Chennai, Chennai District, Tamil Nadu - 600068
+          </div>
         </div>
       </div>
 
@@ -308,6 +297,11 @@ export const BillingPrintLayout = ({ bill }) => {
               Authorised Signatory
             </div>
           </div>
+        </div>
+
+        {/* Footer tagline */}
+        <div style={{ marginTop: '18px', textAlign: 'center', fontSize: '14px', fontWeight: 700, color: '#0f172a', letterSpacing: '0.05em', borderTop: '1px solid #cbd5e1', paddingTop: '10px' }}>
+          ⭐ Best Quality ⭐ Best Performance
         </div>
       </div>
     </div>
