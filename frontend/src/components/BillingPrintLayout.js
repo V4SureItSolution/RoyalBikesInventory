@@ -77,9 +77,10 @@ export const BillingPrintLayout = ({ bill }) => {
         }
         .billing-a4-table th,
         .billing-a4-table td {
+          box-sizing: border-box;
           border-left: 1px solid #94a3b8;
           border-right: 1px solid #94a3b8;
-          padding: 7px 8px;
+          padding: 7px 6px;
           font-size: 13.5px;
           word-wrap: break-word;
           overflow-wrap: break-word;
@@ -178,27 +179,36 @@ export const BillingPrintLayout = ({ bill }) => {
       {/* Flexible Full-Height Fitting Products Line Items Table */}
       <div className="billing-table-wrap">
         <table className="billing-a4-table">
+          <colgroup>
+            <col style={{ width: '7%' }} />
+            <col style={{ width: '17%' }} />
+            <col style={{ width: '26%' }} />
+            <col style={{ width: '7%' }} />
+            <col style={{ width: '12.5%' }} />
+            <col style={{ width: '16%' }} />
+            <col style={{ width: '14.5%' }} />
+          </colgroup>
           <thead>
             <tr>
-              <th style={{ width: '48px', textAlign: 'center' }}>S.No.</th>
-              <th style={{ width: '130px', textAlign: 'left' }}>Model</th>
+              <th style={{ textAlign: 'center', padding: '7px 4px' }}>S.No.</th>
+              <th style={{ textAlign: 'left' }}>Model</th>
               <th style={{ textAlign: 'left' }}>Product Name</th>
-              <th style={{ width: '64px', textAlign: 'right' }}>Qty</th>
-              <th style={{ width: '92px', textAlign: 'right' }}>Price (₹)</th>
-              <th style={{ width: '100px', textAlign: 'right' }}>Discount (₹)</th>
-              <th style={{ width: '104px', textAlign: 'right' }}>Amount (₹)</th>
+              <th style={{ textAlign: 'right' }}>Qty</th>
+              <th style={{ textAlign: 'right' }}>Price (₹)</th>
+              <th style={{ textAlign: 'right' }}>Discount (₹)</th>
+              <th style={{ textAlign: 'right' }}>Amount (₹)</th>
             </tr>
           </thead>
           <tbody>
             {items.map((item, idx) => (
               <tr key={item.id || idx} className="billing-item-row">
-                <td style={{ textAlign: 'center' }}>{idx + 1}.</td>
+                <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{idx + 1}.</td>
                 <td style={{ color: '#475569' }}>{item.model_name || '—'}</td>
                 <td style={{ fontWeight: 600 }}>{item.product_name}</td>
-                <td style={{ textAlign: 'right' }}>{Number(item.qty || 0).toFixed(2).replace(/\.00$/, '')}</td>
-                <td style={{ textAlign: 'right' }}>{Number(item.unit_price || 0).toFixed(2)}</td>
-                <td style={{ textAlign: 'right' }}>{Number(item.discount || 0).toFixed(2)}</td>
-                <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{Number(item.qty || 0).toFixed(2).replace(/\.00$/, '')}</td>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{Number(item.unit_price || 0).toFixed(2)}</td>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{Number(item.discount || 0).toFixed(2)}</td>
+                <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
                   {(Number(item.qty || 0) * Number(item.unit_price || 0) - Number(item.discount || 0)).toFixed(2)}
                 </td>
               </tr>

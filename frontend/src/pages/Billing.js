@@ -101,6 +101,15 @@ export const Billing = () => {
   const [paymentModalBill, setPaymentModalBill] = useState(null);
   const [paymentHistoryBill, setPaymentHistoryBill] = useState(null);
   const [selectedVendorHistory, setSelectedVendorHistory] = useState(null);
+  const [inlinePaymentBill, setInlinePaymentBill] = useState(null);
+  const [inlinePaymentForm, setInlinePaymentForm] = useState({
+    amount: '',
+    payment_date: getTodayDateStr(),
+    payment_mode: 'CASH',
+    remarks: ''
+  });
+  const [inlinePaymentError, setInlinePaymentError] = useState('');
+  const [inlinePaymentSuccess, setInlinePaymentSuccess] = useState('');
   const [paymentForm, setPaymentForm] = useState({
     amount: '',
     payment_date: getTodayDateStr(),
@@ -178,8 +187,8 @@ export const Billing = () => {
     const dbAvail = prod ? Number(prod.available_qty || 0) : 0;
     const originalQty = editingBillId
       ? originalBillItems
-          .filter((it) => it.particulars_key === particularsKey)
-          .reduce((sum, it) => sum + Number(it.qty || 0), 0)
+        .filter((it) => it.particulars_key === particularsKey)
+        .reduce((sum, it) => sum + Number(it.qty || 0), 0)
       : 0;
     const alreadyInBill = billItems
       .filter((it) => it.particulars_key === particularsKey)
@@ -287,8 +296,8 @@ export const Billing = () => {
     const dbAvail = prod ? Number(prod.available_qty || 0) : 0;
     const originalQty = editingBillId
       ? originalBillItems
-          .filter((it) => it.particulars_key === particularsKey)
-          .reduce((sum, it) => sum + Number(it.qty || 0), 0)
+        .filter((it) => it.particulars_key === particularsKey)
+        .reduce((sum, it) => sum + Number(it.qty || 0), 0)
       : 0;
     const maxAllowed = Number((dbAvail + originalQty).toFixed(2));
     if (val > maxAllowed) {
@@ -545,6 +554,69 @@ export const Billing = () => {
     }
   };
 
+  const handleOpenInlinePayment = (bill) => {
+    if (!bill) return;
+    setInlinePaymentError('');
+    setInlinePaymentSuccess('');
+    setInlinePaymentBill(bill);
+    setInlinePaymentForm({
+      amount: '',
+      payment_date: getTodayDateStr(),
+      payment_mode: 'CASH',
+      remarks: ''
+    });
+  };
+
+  const handleSaveInlinePayment = async (e) => {
+    e.preventDefault();
+    if (!inlinePaymentBill || loading) return;
+    setInlinePaymentError('');
+
+    const grandTotal = Number(inlinePaymentBill.grand_total || 0);
+    const alreadyPaid = Number(inlinePaymentBill.amount_paid || 0);
+    const currentPending = Math.max(0, Number((grandTotal - alreadyPaid).toFixed(2)));
+
+    const payAmount = parseFloat(inlinePaymentForm.amount);
+    if (isNaN(payAmount) || payAmount <= 0) {
+      setInlinePaymentError('Please enter a valid payment amount greater than 0.');
+      return;
+    }
+    if (payAmount > currentPending + 0.009) {
+      setInlinePaymentError(`Payment amount cannot exceed Pending Balance (₹${currentPending.toFixed(2)}).`);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const res = await billingService.recordPayment(inlinePaymentBill.id, {
+        amount: Number(payAmount.toFixed(2)),
+        payment_date: (inlinePaymentForm.payment_date || '').trim() || getTodayDateStr(),
+        due_date: inlinePaymentBill.due_date || '',
+        payment_mode: inlinePaymentForm.payment_mode || 'CASH',
+        remarks: (inlinePaymentForm.remarks || '').trim()
+      });
+      if (res && res.success && res.data) {
+        await loadAllData();
+        setInlinePaymentBill(null);
+        setInlinePaymentForm({
+          amount: '',
+          payment_date: getTodayDateStr(),
+          payment_mode: 'CASH',
+          remarks: ''
+        });
+        setInlinePaymentSuccess(res.message || `Payment saved for ${res.data.billing_id}!`);
+        setTimeout(() => setInlinePaymentSuccess(''), 4000);
+        showSuccess(res.message || `Payment saved for ${res.data.billing_id}!`);
+      } else {
+        setInlinePaymentError(res?.message || 'Failed to save payment.');
+      }
+    } catch (err) {
+      setInlinePaymentError(err.message || 'Failed to save payment.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleDeleteBill = async (bill) => {
     if (!bill || loading) return;
     if (!window.confirm(`Are you sure you want to delete bill ${bill.billing_id}? Any deducted stock will be restored.`)) {
@@ -625,6 +697,102 @@ export const Billing = () => {
     });
   }, [bills, paymentTrackingSearch]);
 
+  // Vendor-Grouped Payment Tracking Rows (1 row per vendor, consolidated totals)
+  const paymentTrackingVendors = useMemo(() => {
+    const parseDateVal = (dStr) => {
+      if (!dStr) return 0;
+      const parts = String(dStr).split(/[-/]/);
+      if (parts.length === 3) {
+        if (parts[0].length === 4) return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getTime() || 0;
+        return new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0])).getTime() || 0;
+      }
+      return new Date(dStr).getTime() || 0;
+    };
+
+    const vendorMap = new Map();
+    const seenBillIds = new Set();
+
+    bills.forEach((b) => {
+      if (!b || b.status === 'Cancelled') return;
+      const billUniqueKey = b.id != null ? `id-${b.id}` : `code-${b.billing_id}`;
+      if (seenBillIds.has(billUniqueKey)) return;
+      seenBillIds.add(billUniqueKey);
+
+      const matchedVendor = vendors.find(
+        (v) => b.vendor_id != null && String(v.id) === String(b.vendor_id)
+      );
+      const resolvedName = (b.vendor_name || matchedVendor?.name || '').trim() || '—';
+      const groupKey =
+        b.vendor_id != null
+          ? `vid-${b.vendor_id}`
+          : `vname-${resolvedName.toLowerCase()}`;
+
+      if (!vendorMap.has(groupKey)) {
+        vendorMap.set(groupKey, {
+          key: groupKey,
+          vendor_id: b.vendor_id || matchedVendor?.id || null,
+          vendor_name: resolvedName,
+          vendor_phone: b.vendor_phone || matchedVendor?.phone || '',
+          vendor_city: b.vendor_city || matchedVendor?.city || '',
+          latestBillDate: b.bill_date || '—',
+          latestBillDateTs: parseDateVal(b.bill_date),
+          totalAmount: 0,
+          amountPaid: 0,
+          balanceAmount: 0,
+          billCount: 0,
+          pendingBillCount: 0,
+          latestRemarks: '',
+          billingIds: []
+        });
+      }
+
+      const entry = vendorMap.get(groupKey);
+      const grandTotal = Number(Number(b.grand_total || 0).toFixed(2));
+      const paid = Number(Math.min(grandTotal, Math.max(0, Number(b.amount_paid || 0))).toFixed(2));
+      const pending = Math.max(0, Number((grandTotal - paid).toFixed(2)));
+
+      entry.totalAmount = Number((entry.totalAmount + grandTotal).toFixed(2));
+      entry.amountPaid = Number((entry.amountPaid + paid).toFixed(2));
+      entry.balanceAmount = Math.max(0, Number((entry.totalAmount - entry.amountPaid).toFixed(2)));
+      entry.billCount += 1;
+      if (pending > 0.009 && b.payment_status !== 'Paid') {
+        entry.pendingBillCount += 1;
+      }
+      if (b.billing_id) entry.billingIds.push(b.billing_id);
+
+      const bTs = parseDateVal(b.bill_date);
+      if (bTs >= entry.latestBillDateTs && b.bill_date) {
+        entry.latestBillDateTs = bTs;
+        entry.latestBillDate = b.bill_date;
+      }
+      if ((b.payment_remarks || '').trim() && !entry.latestRemarks) {
+        entry.latestRemarks = b.payment_remarks.trim();
+      }
+    });
+
+    const activeVendors = Array.from(vendorMap.values())
+      .filter((v) => v.balanceAmount > 0.009)
+      .map((v) => ({
+        ...v,
+        paymentStatus:
+          v.totalAmount > 0 && v.balanceAmount <= 0.009
+            ? 'Paid'
+            : v.amountPaid > 0 && v.balanceAmount > 0.009
+              ? 'Partially Paid'
+              : 'Pending'
+      }))
+      .sort((a, b) => b.latestBillDateTs - a.latestBillDateTs || a.vendor_name.localeCompare(b.vendor_name));
+
+    const q = paymentTrackingSearch.trim().toLowerCase();
+    if (!q) return activeVendors;
+    return activeVendors.filter(
+      (v) =>
+        v.vendor_name.toLowerCase().includes(q) ||
+        v.latestRemarks.toLowerCase().includes(q) ||
+        v.billingIds.some((id) => id.toLowerCase().includes(q))
+    );
+  }, [bills, vendors, paymentTrackingSearch]);
+
   // Fully Paid Bills (retained in database & accessible via Eye -> Payment History)
   const completedPaymentBills = useMemo(() => {
     return bills.filter((b) => {
@@ -636,11 +804,26 @@ export const Billing = () => {
 
   // Vendor-Wise Purchase History & Payment Summary (Billing -> Payment Tracking)
   const vendorHistoryData = useMemo(() => {
-    if (!selectedVendorHistory || !selectedVendorHistory.vendor_name) return null;
-    const targetName = selectedVendorHistory.vendor_name.trim().toLowerCase();
-    const vendorBills = bills.filter(
-      (b) => b.status !== 'Cancelled' && (b.vendor_name || '').trim().toLowerCase() === targetName
-    );
+    if (!selectedVendorHistory || (!selectedVendorHistory.vendor_name && !selectedVendorHistory.vendor_id)) {
+      return null;
+    }
+
+    const targetId = selectedVendorHistory.vendor_id != null ? String(selectedVendorHistory.vendor_id) : null;
+    const targetName = (selectedVendorHistory.vendor_name || '').trim().toLowerCase();
+
+    // Match by vendor_id (preferred) or vendor_name, excluding Cancelled bills, and deduplicate by bill id / billing_id
+    const uniqueBillsMap = new Map();
+    bills.forEach((b) => {
+      if (!b || b.status === 'Cancelled') return;
+      const bIdMatch = targetId && b.vendor_id != null && String(b.vendor_id) === targetId;
+      const bNameMatch = targetName && (b.vendor_name || '').trim().toLowerCase() === targetName;
+      if (!bIdMatch && !bNameMatch) return;
+
+      const uniqueKey = b.id != null ? `id-${b.id}` : `code-${b.billing_id}`;
+      if (!uniqueBillsMap.has(uniqueKey)) {
+        uniqueBillsMap.set(uniqueKey, b);
+      }
+    });
 
     const parseDateVal = (dStr) => {
       if (!dStr) return 0;
@@ -652,94 +835,83 @@ export const Billing = () => {
       return new Date(dStr).getTime() || 0;
     };
 
-    const sortedBills = [...vendorBills].sort(
+    const sortedBills = Array.from(uniqueBillsMap.values()).sort(
       (a, b) => parseDateVal(a.bill_date) - parseDateVal(b.bill_date) || Number(a.id || 0) - Number(b.id || 0)
     );
 
-    const purchaseRows = [];
+    const billRows = [];
     const paymentRows = [];
+    const seenPaymentIds = new Set();
     let totalPurchaseAmount = 0;
     let totalAmountPaid = 0;
-    let totalQuantity = 0;
 
     sortedBills.forEach((bill) => {
-      const grandTotal = Number(bill.grand_total || 0);
-      const billPaid = Number(bill.amount_paid || 0);
+      const grandTotal = Number(Number(bill.grand_total || 0).toFixed(2));
+      const billPaid = Number(Math.min(grandTotal, Math.max(0, Number(bill.amount_paid || 0))).toFixed(2));
       const billPending = Math.max(0, Number((grandTotal - billPaid).toFixed(2)));
       const billStatus =
         grandTotal > 0 && billPending <= 0.009
           ? 'Paid'
           : billPaid > 0 && billPending > 0.009
-          ? 'Partially Paid'
-          : 'Pending';
+            ? 'Partially Paid'
+            : 'Pending';
 
       totalPurchaseAmount = Number((totalPurchaseAmount + grandTotal).toFixed(2));
       totalAmountPaid = Number((totalAmountPaid + billPaid).toFixed(2));
 
-      const items = Array.isArray(bill.items) ? bill.items : [];
-      const sumLineTotals = items.reduce((acc, it) => acc + Number(it.line_total || 0), 0);
+      billRows.push({
+        key: `bill-${bill.id || bill.billing_id}`,
+        bill,
+        billDate: bill.bill_date || '—',
+        billingId: bill.billing_id || '—',
+        totalBillAmount: grandTotal,
+        amountPaid: billPaid,
+        pendingBalance: billPending,
+        paymentStatus: billStatus,
+        paymentRemarks: (bill.payment_remarks || '').trim() || '—'
+      });
 
-      if (items.length === 0) {
-        purchaseRows.push({
-          key: `bill-${bill.id}`,
-          purchaseDate: bill.bill_date || '—',
-          billingId: bill.billing_id,
-          productName: bill.product_names || '—',
-          model: '—',
-          qty: Number(bill.total_qty || 0),
-          unitPrice: 0,
-          totalAmount: grandTotal,
-          amountPaid: billPaid,
-          balanceAmount: billPending,
-          paymentStatus: billStatus
-        });
-        totalQuantity = Number((totalQuantity + Number(bill.total_qty || 0)).toFixed(2));
-      } else {
-        items.forEach((it, idx) => {
-          const qty = Number(it.qty || 0);
-          totalQuantity = Number((totalQuantity + qty).toFixed(2));
-          const ratio =
-            items.length === 1
-              ? 1
-              : sumLineTotals > 0
-              ? Number(it.line_total || 0) / sumLineTotals
-              : 1 / items.length;
-          const rowTotal = Number((grandTotal * ratio).toFixed(2));
-          const rowPaid = Number((billPaid * ratio).toFixed(2));
-          const rowBalance = Math.max(0, Number((rowTotal - rowPaid).toFixed(2)));
+      const rawPayments = Array.isArray(bill.payments) ? bill.payments : [];
+      const orderedPayments = [...rawPayments].sort(
+        (a, b) => parseDateVal(a.payment_date) - parseDateVal(b.payment_date) || Number(a.id || 0) - Number(b.id || 0)
+      );
 
-          purchaseRows.push({
-            key: `bill-${bill.id}-item-${it.id || idx}`,
-            purchaseDate: bill.bill_date || '—',
-            billingId: bill.billing_id,
-            productName: it.product_name || '—',
-            model: it.model_name || '—',
-            qty,
-            unitPrice: Number(it.unit_price || 0),
-            totalAmount: rowTotal,
-            amountPaid: rowPaid,
-            balanceAmount: rowBalance,
-            paymentStatus: billStatus
-          });
-        });
-      }
-
-      const orderedPayments = [...(bill.payments || [])].sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
       let runningPaid = 0;
+      let addedPaymentsForBill = 0;
       orderedPayments.forEach((p, idx) => {
-        const amt = Number(p.amount || 0);
+        const payKey = p.id != null ? `pay-id-${p.id}` : `pay-${bill.id}-${idx}-${p.payment_date}-${p.amount}`;
+        if (seenPaymentIds.has(payKey)) return;
+        seenPaymentIds.add(payKey);
+
+        const amt = Number(Number(p.amount || 0).toFixed(2));
+        if (amt <= 0) return;
+
         runningPaid = Number((runningPaid + amt).toFixed(2));
         const remainingAfter = Math.max(0, Number((grandTotal - runningPaid).toFixed(2)));
         paymentRows.push({
-          key: `pay-${bill.id}-${p.id || idx}`,
-          paymentDate: p.payment_date || '—',
-          billingId: bill.billing_id,
+          key: payKey,
+          paymentDate: p.payment_date || bill.payment_date || '—',
+          billingId: bill.billing_id || '—',
           amountPaid: amt,
           remainingBalance: remainingAfter,
           paymentMode: p.payment_mode || 'CASH',
-          remarks: p.remarks || '—'
+          remarks: (p.remarks || '').trim() || '—'
         });
+        addedPaymentsForBill += 1;
       });
+
+      // Fallback only if bill has amount_paid > 0 with no BillPayment transaction rows
+      if (addedPaymentsForBill === 0 && billPaid > 0) {
+        paymentRows.push({
+          key: `pay-fallback-${bill.id || bill.billing_id}`,
+          paymentDate: bill.payment_date || bill.bill_date || '—',
+          billingId: bill.billing_id || '—',
+          amountPaid: billPaid,
+          remainingBalance: billPending,
+          paymentMode: 'CASH',
+          remarks: (bill.payment_remarks || '').trim() || '—'
+        });
+      }
     });
 
     const totalPendingBalance = Math.max(0, Number((totalPurchaseAmount - totalAmountPaid).toFixed(2)));
@@ -747,24 +919,29 @@ export const Billing = () => {
       totalPurchaseAmount > 0 && totalPendingBalance <= 0.009
         ? 'Paid'
         : totalAmountPaid > 0 && totalPendingBalance > 0.009
-        ? 'Partially Paid'
-        : 'Pending';
+          ? 'Partially Paid'
+          : 'Pending';
+
+    const matchedVendor = vendors.find(
+      (v) =>
+        (targetId && String(v.id) === targetId) ||
+        (targetName && (v.name || '').trim().toLowerCase() === targetName)
+    );
 
     return {
-      vendorName: selectedVendorHistory.vendor_name,
-      vendorPhone: sortedBills[0]?.vendor_phone || selectedVendorHistory.vendor_phone || '',
-      vendorCity: sortedBills[0]?.vendor_city || selectedVendorHistory.vendor_city || '',
+      vendorId: targetId || (sortedBills[0]?.vendor_id != null ? String(sortedBills[0].vendor_id) : null),
+      vendorName: sortedBills[0]?.vendor_name || matchedVendor?.name || selectedVendorHistory.vendor_name,
+      vendorPhone: sortedBills[0]?.vendor_phone || matchedVendor?.phone || selectedVendorHistory.vendor_phone || '',
+      vendorCity: sortedBills[0]?.vendor_city || matchedVendor?.city || selectedVendorHistory.vendor_city || '',
       billCount: sortedBills.length,
-      totalProducts: purchaseRows.length,
-      totalQuantity,
       totalPurchaseAmount,
       totalAmountPaid,
       totalPendingBalance,
       overallStatus,
-      purchaseRows,
+      billRows,
       paymentRows
     };
-  }, [bills, selectedVendorHistory]);
+  }, [bills, vendors, selectedVendorHistory]);
 
   // Selected product live stock info
   const selectedProductStock = useMemo(() => {
@@ -1500,7 +1677,7 @@ export const Billing = () => {
               <Search size={17} color="rgba(255,255,255,0.8)" />
               <input
                 type="text"
-                placeholder="Search by Vendor Name, Product/Model, Billing ID..."
+                placeholder="Search by Vendor Name, Billing ID, Remarks..."
                 value={paymentTrackingSearch}
                 onChange={(e) => setPaymentTrackingSearch(e.target.value)}
               />
@@ -1515,45 +1692,58 @@ export const Billing = () => {
               )}
             </div>
             <span style={{ color: '#ffffff', fontSize: '0.84rem', fontWeight: 600 }}>
-              {filteredPaymentTrackingBills.length} bills tracked
+              {paymentTrackingVendors.length} {paymentTrackingVendors.length === 1 ? 'vendor' : 'vendors'} tracked
             </span>
           </div>
 
           <div className="table-responsive">
-            <table className="karoda-table">
+            <table className="karoda-table" style={{ tableLayout: 'fixed', minWidth: '960px' }}>
+              <colgroup>
+                <col style={{ width: '10%' }} />
+                <col style={{ width: '18%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '13%' }} />
+              </colgroup>
               <thead>
                 <tr>
-                  <th>PAYMENT DATE</th>
+                  <th>BILL DATE</th>
                   <th>VENDOR NAME</th>
-                  <th>MODEL / PRODUCT NAME</th>
                   <th style={{ textAlign: 'right' }}>TOTAL AMOUNT</th>
                   <th style={{ textAlign: 'right' }}>AMOUNT PAID</th>
-                  <th style={{ textAlign: 'right' }}>PENDING PAYMENT</th>
-                  <th>DUE DATE</th>
+                  <th style={{ textAlign: 'right' }}>BALANCE AMOUNT</th>
                   <th>PAYMENT STATUS</th>
                   <th>PAYMENT REMARKS</th>
                   <th style={{ textAlign: 'center' }}>ACTION</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredPaymentTrackingBills.length > 0 ? (
-                  filteredPaymentTrackingBills.map((bill) => {
-                      const isPaid = bill.payment_status === 'Paid';
-                      const pending = Number((Number(bill.grand_total || 0) - Number(bill.amount_paid || 0)).toFixed(2));
+                {paymentTrackingVendors.length > 0 ? (
+                  paymentTrackingVendors.map((vendorRow) => {
+                      const isPaid = vendorRow.paymentStatus === 'Paid';
+                      const isPartial = vendorRow.paymentStatus === 'Partially Paid';
+                      const openVendorDetails = () => {
+                        setInlinePaymentBill(null);
+                        setInlinePaymentError('');
+                        setInlinePaymentSuccess('');
+                        setSelectedVendorHistory({
+                          vendor_id: vendorRow.vendor_id,
+                          vendor_name: vendorRow.vendor_name,
+                          vendor_phone: vendorRow.vendor_phone,
+                          vendor_city: vendorRow.vendor_city
+                        });
+                      };
                       return (
-                        <tr key={bill.id}>
-                          <td style={{ whiteSpace: 'nowrap' }}>{bill.payment_date || '—'}</td>
+                        <tr key={vendorRow.key}>
+                          <td style={{ whiteSpace: 'nowrap' }}>{vendorRow.latestBillDate || '—'}</td>
                           <td>
                             <button
                               type="button"
-                              onClick={() =>
-                                setSelectedVendorHistory({
-                                  vendor_name: bill.vendor_name,
-                                  vendor_phone: bill.vendor_phone,
-                                  vendor_city: bill.vendor_city
-                                })
-                              }
-                              title="View vendor purchase history"
+                              onClick={openVendorDetails}
+                              title="View vendor overall purchase & payment details"
                               style={{
                                 background: 'transparent',
                                 border: 'none',
@@ -1566,58 +1756,41 @@ export const Billing = () => {
                                 fontSize: 'inherit'
                               }}
                             >
-                              {bill.vendor_name}
+                              {vendorRow.vendor_name}
                             </button>
-                            <div style={{ fontSize: '0.72rem', color: '#6366f1' }}>{bill.billing_id}</div>
+                            <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                              {vendorRow.billCount} {vendorRow.billCount === 1 ? 'Bill' : 'Bills'}
+                            </div>
                           </td>
-                          <td>
-                            {Array.isArray(bill.items) && bill.items.length > 0
-                              ? bill.items
-                                  .map((it) => (it.model_name ? `${it.model_name} (${it.product_name})` : it.product_name))
-                                  .join(', ')
-                              : bill.model_product_names || bill.product_names || '—'}
+                          <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>₹{vendorRow.totalAmount.toFixed(2)}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 600, color: '#047857', whiteSpace: 'nowrap' }}>
+                            ₹{vendorRow.amountPaid.toFixed(2)}
                           </td>
-                          <td style={{ textAlign: 'right', fontWeight: 600 }}>₹{Number(bill.grand_total || 0).toFixed(2)}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 600, color: '#047857' }}>
-                            ₹{Number(bill.amount_paid || 0).toFixed(2)}
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: vendorRow.balanceAmount > 0 ? '#b91c1c' : '#047857', whiteSpace: 'nowrap' }}>
+                            ₹{vendorRow.balanceAmount.toFixed(2)}
                           </td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, color: pending > 0 ? '#b91c1c' : '#047857' }}>
-                            ₹{Math.max(0, pending).toFixed(2)}
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <span
+                              className="badge-note-pill"
+                              style={{
+                                backgroundColor: isPaid ? '#ecfdf5' : isPartial ? '#eff6ff' : '#fef3c7',
+                                color: isPaid ? '#047857' : isPartial ? '#1d4ed8' : '#b45309',
+                                border: `1px solid ${isPaid ? '#a7f3d0' : isPartial ? '#bfdbfe' : '#fde68a'}`
+                              }}
+                            >
+                              {vendorRow.paymentStatus}
+                            </span>
                           </td>
-                          <td style={{ whiteSpace: 'nowrap' }}>{bill.due_date || '—'}</td>
-                          <td>
-                            {(() => {
-                              const paidAmt = Number(bill.amount_paid || 0);
-                              const rowStatus = isPaid
-                                ? 'Paid'
-                                : paidAmt > 0 && pending > 0.009
-                                ? 'Partially Paid'
-                                : 'Pending';
-                              const isPartial = rowStatus === 'Partially Paid';
-                              return (
-                                <span
-                                  className="badge-note-pill"
-                                  style={{
-                                    backgroundColor: isPaid ? '#ecfdf5' : isPartial ? '#eff6ff' : '#fef3c7',
-                                    color: isPaid ? '#047857' : isPartial ? '#1d4ed8' : '#b45309',
-                                    border: `1px solid ${isPaid ? '#a7f3d0' : isPartial ? '#bfdbfe' : '#fde68a'}`
-                                  }}
-                                >
-                                  {rowStatus}
-                                </span>
-                              );
-                            })()}
+                          <td style={{ fontSize: '0.84rem', color: '#475569', overflowWrap: 'break-word' }}>
+                            {vendorRow.latestRemarks || '—'}
                           </td>
-                          <td style={{ maxWidth: '180px', fontSize: '0.84rem', color: '#475569' }}>
-                            {bill.payment_remarks || '—'}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                               <button
                                 type="button"
                                 className="btn-icon-circle"
-                                title="View Payment History"
-                                onClick={() => setPaymentHistoryBill(bill)}
+                                title="View Vendor Details"
+                                onClick={openVendorDetails}
                                 style={{ color: '#475569' }}
                               >
                                 <Eye size={16} />
@@ -1625,8 +1798,8 @@ export const Billing = () => {
                               <button
                                 type="button"
                                 className="btn-save-pill"
-                                style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem' }}
-                                onClick={() => handleOpenPaymentModal(bill)}
+                                style={{ padding: '0.35rem 0.7rem', fontSize: '0.78rem' }}
+                                onClick={openVendorDetails}
                               >
                                 Update
                               </button>
@@ -1637,7 +1810,7 @@ export const Billing = () => {
                     })
                 ) : (
                   <tr>
-                    <td colSpan={10} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                       {paymentTrackingSearch.trim()
                         ? 'No matching payment tracking records found.'
                         : 'No confirmed bills in Payment Tracking yet.'}
@@ -2043,9 +2216,606 @@ export const Billing = () => {
         </div>
       )}
 
-      {/* A4 Billing Print Modal */}
+      {/* Vendor-Wise Purchase History & Payment Details Modal */}
+      {vendorHistoryData && (
+        <div
+          className={`modal-overlay ${printingBill ? 'no-print' : ''}`}
+          onClick={() => {
+            setInlinePaymentBill(null);
+            setInlinePaymentError('');
+            setInlinePaymentSuccess('');
+            setSelectedVendorHistory(null);
+          }}
+        >
+          <div
+            className="printable-receipt-card"
+            style={{ maxWidth: '1080px', width: '96%', background: '#ffffff', borderRadius: '10px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {!printingBill && (
+              <style>{`
+                .vendor-print-header {
+                  display: none;
+                }
+                @media print {
+                  @page {
+                    size: A4 portrait;
+                    margin: 10mm;
+                  }
+                  body * {
+                    visibility: hidden;
+                  }
+                  .vendor-report-a4-sheet, .vendor-report-a4-sheet * {
+                    visibility: visible;
+                  }
+                  .vendor-report-a4-sheet .no-print, .vendor-report-a4-sheet .no-print * {
+                    display: none !important;
+                    visibility: hidden !important;
+                  }
+                  .vendor-report-a4-sheet {
+                    position: absolute;
+                    left: 0;
+                    top: 0;
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    max-height: none !important;
+                    overflow: visible !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                    background: #ffffff !important;
+                    color: #0f172a !important;
+                    font-family: Arial, Helvetica, sans-serif !important;
+                    font-size: 12px !important;
+                    -webkit-print-color-adjust: exact !important;
+                    print-color-adjust: exact !important;
+                  }
+                  .vendor-print-header {
+                    display: flex !important;
+                    justify-content: space-between;
+                    align-items: flex-start;
+                    border-bottom: 2px solid #0f172a;
+                    padding-bottom: 8px;
+                    margin-bottom: 12px;
+                  }
+                  .vendor-report-a4-sheet .table-responsive {
+                    overflow: visible !important;
+                  }
+                  .vendor-report-a4-sheet table {
+                    width: 100% !important;
+                    border-collapse: collapse !important;
+                    font-size: 11.5px !important;
+                  }
+                  .vendor-report-a4-sheet th,
+                  .vendor-report-a4-sheet td {
+                    border: 1px solid #94a3b8 !important;
+                    padding: 5px 6px !important;
+                  }
+                  .vendor-report-a4-sheet thead {
+                    display: table-header-group;
+                  }
+                  .vendor-report-a4-sheet tr {
+                    break-inside: avoid;
+                    page-break-inside: avoid;
+                  }
+                  .vendor-report-a4-sheet .vendor-summary-grid {
+                    grid-template-columns: repeat(5, 1fr) !important;
+                    break-inside: avoid;
+                    page-break-inside: avoid;
+                  }
+                }
+              `}</style>
+            )}
+
+            <div
+              className="no-print"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.95rem 1.25rem', borderBottom: '1px solid #e2e8f0' }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '1.08rem', color: '#0f172a' }}>
+                  Vendor-Wise Overall Purchase &amp; Payment Details — {vendorHistoryData.vendorName}
+                </div>
+                <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.15rem' }}>
+                  {vendorHistoryData.vendorPhone ? `Ph: ${vendorHistoryData.vendorPhone}` : 'No phone recorded'}
+                  {vendorHistoryData.vendorCity ? ` • ${vendorHistoryData.vendorCity}` : ''}
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <button
+                  type="button"
+                  className="btn-save-pill"
+                  onClick={() => {
+                    setPrintingBill(null);
+                    window.print();
+                  }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.42rem 1.05rem', fontSize: '0.84rem' }}
+                >
+                  <Printer size={15} /> Print Report
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon-circle"
+                  onClick={() => {
+                    setInlinePaymentBill(null);
+                    setInlinePaymentError('');
+                    setInlinePaymentSuccess('');
+                    setSelectedVendorHistory(null);
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="vendor-report-a4-sheet" style={{ padding: '1.25rem', maxHeight: '78vh', overflowY: 'auto' }}>
+              {/* Print-Only A4 Report Header */}
+              <div className="vendor-print-header">
+                <div>
+                  <div style={{ fontFamily: "'Times New Roman', Times, serif", fontSize: '18px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    ROYAL ENTERPRISES
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#334155', marginTop: '2px' }}>
+                    Vendor-Wise Overall Purchase &amp; Payment Report
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', fontSize: '11.5px', lineHeight: 1.45 }}>
+                  <div style={{ fontWeight: 700, fontSize: '13px' }}>{vendorHistoryData.vendorName}</div>
+                  {vendorHistoryData.vendorPhone && <div>Ph: {vendorHistoryData.vendorPhone}</div>}
+                  {vendorHistoryData.vendorCity && <div>City: {vendorHistoryData.vendorCity}</div>}
+                  <div>Report Date: {getTodayDateStr()}</div>
+                </div>
+              </div>
+
+              {/* Vendor-Wise Overall Summary */}
+              <div
+                className="vendor-summary-grid"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
+                  gap: '0.75rem',
+                  marginBottom: '1.15rem',
+                  padding: '0.9rem 1rem',
+                  background: '#f8fafc',
+                  borderRadius: '8px',
+                  border: '1px solid #e2e8f0'
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Total Purchase Amount</div>
+                  <div style={{ fontWeight: 700, fontSize: '1.02rem', color: '#0f172a' }}>
+                    ₹{vendorHistoryData.totalPurchaseAmount.toFixed(2)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Total Amount Paid</div>
+                  <div style={{ fontWeight: 700, fontSize: '1.02rem', color: '#047857' }}>
+                    ₹{vendorHistoryData.totalAmountPaid.toFixed(2)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Total Pending Balance</div>
+                  <div style={{ fontWeight: 700, fontSize: '1.02rem', color: vendorHistoryData.totalPendingBalance > 0 ? '#b91c1c' : '#047857' }}>
+                    ₹{vendorHistoryData.totalPendingBalance.toFixed(2)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Total Number of Bills</div>
+                  <div style={{ fontWeight: 700, fontSize: '1.02rem', color: '#0f172a' }}>
+                    {vendorHistoryData.billCount}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: '#64748b', marginBottom: '0.2rem' }}>Overall Payment Status</div>
+                  <span
+                    className="badge-note-pill"
+                    style={{
+                      backgroundColor:
+                        vendorHistoryData.overallStatus === 'Paid'
+                          ? '#ecfdf5'
+                          : vendorHistoryData.overallStatus === 'Partially Paid'
+                            ? '#eff6ff'
+                            : '#fef3c7',
+                      color:
+                        vendorHistoryData.overallStatus === 'Paid'
+                          ? '#047857'
+                          : vendorHistoryData.overallStatus === 'Partially Paid'
+                            ? '#1d4ed8'
+                            : '#b45309',
+                      border: `1px solid ${vendorHistoryData.overallStatus === 'Paid'
+                        ? '#a7f3d0'
+                        : vendorHistoryData.overallStatus === 'Partially Paid'
+                          ? '#bfdbfe'
+                          : '#fde68a'
+                        }`
+                    }}
+                  >
+                    {vendorHistoryData.overallStatus}
+                  </span>
+                </div>
+              </div>
+
+              {/* Inline Payment Success Alert */}
+              {inlinePaymentSuccess && (
+                <div
+                  className="no-print"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.65rem 0.9rem',
+                    marginBottom: '1rem',
+                    background: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    borderRadius: '8px',
+                    color: '#047857',
+                    fontSize: '0.86rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <CheckCircle2 size={16} />
+                  <span>{inlinePaymentSuccess}</span>
+                </div>
+              )}
+
+              {/* Inline Payment Update Form (Inside Same Vendor Details Popup) */}
+              {inlinePaymentBill && (() => {
+                const billTotal = Number(inlinePaymentBill.grand_total || 0);
+                const prevPaid = Number(inlinePaymentBill.amount_paid || 0);
+                const currentPending = Math.max(0, Number((billTotal - prevPaid).toFixed(2)));
+                const enteredPay = Math.max(0, parseFloat(inlinePaymentForm.amount) || 0);
+                const projectedRemaining = Math.max(0, Number((currentPending - enteredPay).toFixed(2)));
+
+                return (
+                  <div
+                    className="no-print"
+                    style={{
+                      marginBottom: '1.25rem',
+                      padding: '1rem 1.15rem',
+                      background: '#f8fafc',
+                      border: '1.5px solid #6366f1',
+                      borderRadius: '8px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.94rem', color: '#0f172a' }}>
+                          Update Payment — {inlinePaymentBill.billing_id}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                          Bill Date: {inlinePaymentBill.bill_date || '—'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-icon-circle"
+                        onClick={() => {
+                          setInlinePaymentBill(null);
+                          setInlinePaymentError('');
+                        }}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+                        gap: '0.65rem',
+                        padding: '0.65rem 0.85rem',
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '6px',
+                        marginBottom: '0.85rem',
+                        fontSize: '0.84rem'
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Total Bill Amount</div>
+                        <div style={{ fontWeight: 700, color: '#0f172a' }}>₹{billTotal.toFixed(2)}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Previously Paid</div>
+                        <div style={{ fontWeight: 700, color: '#047857' }}>₹{prevPaid.toFixed(2)}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Current Pending</div>
+                        <div style={{ fontWeight: 700, color: '#b91c1c' }}>₹{currentPending.toFixed(2)}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Remaining After Payment</div>
+                        <div style={{ fontWeight: 700, color: projectedRemaining > 0 ? '#b45309' : '#047857' }}>
+                          ₹{projectedRemaining.toFixed(2)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {inlinePaymentError && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.45rem',
+                          padding: '0.55rem 0.75rem',
+                          marginBottom: '0.75rem',
+                          background: '#fef2f2',
+                          border: '1px solid #fecaca',
+                          borderRadius: '6px',
+                          color: '#b91c1c',
+                          fontSize: '0.82rem'
+                        }}
+                      >
+                        <AlertCircle size={15} />
+                        <span>{inlinePaymentError}</span>
+                      </div>
+                    )}
+
+                    <form onSubmit={handleSaveInlinePayment}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem', marginBottom: '0.8rem' }}>
+                        <fieldset className="outlined-fieldset">
+                          <legend className="outlined-legend">New Payment Amount (₹) *</legend>
+                          <input
+                            type="number"
+                            min="0.01"
+                            max={currentPending}
+                            step="any"
+                            required
+                            className="outlined-input"
+                            value={inlinePaymentForm.amount}
+                            onChange={(e) => setInlinePaymentForm((prev) => ({ ...prev, amount: e.target.value }))}
+                            placeholder={`Max ₹${currentPending.toFixed(2)}`}
+                          />
+                        </fieldset>
+
+                        <fieldset className="outlined-fieldset">
+                          <legend className="outlined-legend">Payment Date</legend>
+                          <input
+                            type="text"
+                            className="outlined-input"
+                            value={inlinePaymentForm.payment_date}
+                            onChange={(e) => setInlinePaymentForm((prev) => ({ ...prev, payment_date: e.target.value }))}
+                            placeholder="DD-MM-YYYY"
+                          />
+                        </fieldset>
+
+                        <fieldset className="outlined-fieldset">
+                          <legend className="outlined-legend">Payment Mode</legend>
+                          <select
+                            className="outlined-select"
+                            value={inlinePaymentForm.payment_mode}
+                            onChange={(e) => setInlinePaymentForm((prev) => ({ ...prev, payment_mode: e.target.value }))}
+                          >
+                            <option value="CASH">CASH</option>
+                            <option value="UPI">UPI</option>
+                            <option value="BANK TRANSFER">BANK TRANSFER</option>
+                            <option value="CARD">CARD</option>
+                          </select>
+                        </fieldset>
+
+                        <fieldset className="outlined-fieldset">
+                          <legend className="outlined-legend">Payment Remarks</legend>
+                          <input
+                            type="text"
+                            className="outlined-input"
+                            value={inlinePaymentForm.remarks}
+                            onChange={(e) => setInlinePaymentForm((prev) => ({ ...prev, remarks: e.target.value }))}
+                            placeholder="Optional remarks..."
+                          />
+                        </fieldset>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+                        <button
+                          type="button"
+                          className="btn-clear-link"
+                          onClick={() => {
+                            setInlinePaymentBill(null);
+                            setInlinePaymentError('');
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button type="submit" className="btn-save-pill" disabled={loading} style={{ padding: '0.45rem 1.25rem', fontSize: '0.84rem' }}>
+                          {loading ? 'Saving...' : 'Save Payment'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                );
+              })()}
+
+              {/* Complete Purchase History (Bill-Level, Clickable Billing ID, Inline Update) */}
+              <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#0f172a', marginBottom: '0.6rem' }}>
+                Complete Purchase History ({vendorHistoryData.billCount} {vendorHistoryData.billCount === 1 ? 'Bill' : 'Bills'})
+              </div>
+              <div className="table-responsive" style={{ marginBottom: '1.35rem' }}>
+                <table className="karoda-table" style={{ tableLayout: 'fixed', minWidth: '820px' }}>
+                  <colgroup>
+                    <col style={{ width: '12%' }} />
+                    <col style={{ width: '16%' }} />
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '13%' }} />
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '17%' }} />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th>Bill Date</th>
+                      <th>Billing ID</th>
+                      <th style={{ textAlign: 'right' }}>Total Bill Amount</th>
+                      <th style={{ textAlign: 'right' }}>Amount Paid</th>
+                      <th style={{ textAlign: 'right' }}>Pending Balance</th>
+                      <th>Payment Status</th>
+                      <th className="no-print" style={{ textAlign: 'center' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {vendorHistoryData.billRows.length > 0 ? (
+                      vendorHistoryData.billRows.map((row) => {
+                        const isFullyPaid = row.paymentStatus === 'Paid' || row.pendingBalance <= 0.009;
+                        const isSelectedForEdit = inlinePaymentBill && String(inlinePaymentBill.id) === String(row.bill?.id);
+                        return (
+                          <tr key={row.key} style={isSelectedForEdit ? { backgroundColor: '#eef2ff' } : undefined}>
+                            <td style={{ whiteSpace: 'nowrap' }}>{row.billDate}</td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                onClick={() => setPrintingBill(row.bill)}
+                                title="Open original bill print page"
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: 0,
+                                  fontWeight: 700,
+                                  color: '#4f46e5',
+                                  cursor: 'pointer',
+                                  textDecoration: 'underline',
+                                  fontSize: 'inherit'
+                                }}
+                              >
+                                {row.billingId}
+                              </button>
+                            </td>
+                            <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>₹{row.totalBillAmount.toFixed(2)}</td>
+                            <td style={{ textAlign: 'right', fontWeight: 600, color: '#047857', whiteSpace: 'nowrap' }}>₹{row.amountPaid.toFixed(2)}</td>
+                            <td style={{ textAlign: 'right', fontWeight: 700, color: row.pendingBalance > 0 ? '#b91c1c' : '#047857', whiteSpace: 'nowrap' }}>
+                              ₹{row.pendingBalance.toFixed(2)}
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              <span
+                                className="badge-note-pill"
+                                style={{
+                                  backgroundColor:
+                                    row.paymentStatus === 'Paid'
+                                      ? '#ecfdf5'
+                                      : row.paymentStatus === 'Partially Paid'
+                                        ? '#eff6ff'
+                                        : '#fef3c7',
+                                  color:
+                                    row.paymentStatus === 'Paid'
+                                      ? '#047857'
+                                      : row.paymentStatus === 'Partially Paid'
+                                        ? '#1d4ed8'
+                                        : '#b45309',
+                                  border: `1px solid ${row.paymentStatus === 'Paid'
+                                    ? '#a7f3d0'
+                                    : row.paymentStatus === 'Partially Paid'
+                                      ? '#bfdbfe'
+                                      : '#fde68a'
+                                    }`
+                                }}
+                              >
+                                {row.paymentStatus}
+                              </span>
+                            </td>
+                            <td className="no-print" style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <button
+                                  type="button"
+                                  className="btn-icon-circle"
+                                  title="Print Original Bill"
+                                  onClick={() => setPrintingBill(row.bill)}
+                                  style={{ color: '#6366f1' }}
+                                >
+                                  <Printer size={15} />
+                                </button>
+                                {!isFullyPaid ? (
+                                  <button
+                                    type="button"
+                                    className="btn-save-pill"
+                                    style={{ padding: '0.3rem 0.65rem', fontSize: '0.76rem' }}
+                                    onClick={() => handleOpenInlinePayment(row.bill)}
+                                  >
+                                    Update
+                                  </button>
+                                ) : (
+                                  <span style={{ fontSize: '0.76rem', fontWeight: 600, color: '#047857' }}>Paid</span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>
+                          No purchase bills found for this vendor.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Payment Details (All Transactions Across Bills, Partial Payments Separately) */}
+              <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#0f172a', marginBottom: '0.6rem' }}>
+                Payment History ({vendorHistoryData.paymentRows.length} {vendorHistoryData.paymentRows.length === 1 ? 'Transaction' : 'Transactions'})
+              </div>
+              {vendorHistoryData.paymentRows.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', background: '#f8fafc', borderRadius: '8px' }}>
+                  No payment transactions recorded yet. Pending balance: ₹{vendorHistoryData.totalPendingBalance.toFixed(2)}
+                </div>
+              ) : (
+                <div className="table-responsive">
+                  <table className="karoda-table" style={{ tableLayout: 'fixed', minWidth: '720px' }}>
+                    <colgroup>
+                      <col style={{ width: '13%' }} />
+                      <col style={{ width: '17%' }} />
+                      <col style={{ width: '15%' }} />
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '16%' }} />
+                      <col style={{ width: '28%' }} />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>Payment Date</th>
+                        <th>Billing ID</th>
+                        <th style={{ textAlign: 'right' }}>Payment Amount</th>
+                        <th>Method</th>
+                        <th style={{ textAlign: 'right' }}>Remaining Balance</th>
+                        <th>Payment Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {vendorHistoryData.paymentRows.map((p) => (
+                        <tr key={p.key}>
+                          <td style={{ whiteSpace: 'nowrap' }}>{p.paymentDate}</td>
+                          <td style={{ fontWeight: 600, color: '#4f46e5', whiteSpace: 'nowrap' }}>{p.billingId}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: '#047857', whiteSpace: 'nowrap' }}>₹{p.amountPaid.toFixed(2)}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{p.paymentMode}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: p.remainingBalance > 0 ? '#b91c1c' : '#047857', whiteSpace: 'nowrap' }}>
+                            ₹{p.remainingBalance.toFixed(2)}
+                          </td>
+                          <td style={{ fontSize: '0.84rem', color: '#475569', overflowWrap: 'break-word' }}>{p.remarks}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.1rem' }}>
+                <button
+                  type="button"
+                  className="btn-clear-link"
+                  onClick={() => {
+                    setInlinePaymentBill(null);
+                    setInlinePaymentError('');
+                    setInlinePaymentSuccess('');
+                    setSelectedVendorHistory(null);
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* A4 Billing Print Modal (rendered above all other modals) */}
       {printingBill && (
-        <div className="modal-overlay" onClick={() => setPrintingBill(null)}>
+        <div className="modal-overlay" style={{ zIndex: 10050 }} onClick={() => setPrintingBill(null)}>
           <div
             className="printable-receipt-card"
             style={{ maxWidth: '860px', width: '100%', background: '#f8fafc', borderRadius: '10px' }}
@@ -2078,229 +2848,6 @@ export const Billing = () => {
             </div>
             <div className="modal-print-body fitting-print-preview-scroll">
               <BillingPrintLayout bill={printingBill} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Vendor-Wise Purchase History & Payment Details Modal */}
-      {vendorHistoryData && (
-        <div className="modal-overlay" onClick={() => setSelectedVendorHistory(null)}>
-          <div
-            className="printable-receipt-card"
-            style={{ maxWidth: '1080px', width: '96%', background: '#ffffff', borderRadius: '10px' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.95rem 1.25rem', borderBottom: '1px solid #e2e8f0' }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '1.08rem', color: '#0f172a' }}>
-                  Vendor Purchase History — {vendorHistoryData.vendorName}
-                </div>
-                <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.15rem' }}>
-                  {vendorHistoryData.billCount} Bill(s)
-                  {vendorHistoryData.vendorPhone ? ` • Ph: ${vendorHistoryData.vendorPhone}` : ''}
-                  {vendorHistoryData.vendorCity ? ` • ${vendorHistoryData.vendorCity}` : ''}
-                </div>
-              </div>
-              <button type="button" className="btn-icon-circle" onClick={() => setSelectedVendorHistory(null)}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <div style={{ padding: '1.25rem', maxHeight: '78vh', overflowY: 'auto' }}>
-              {/* Vendor Purchase Summary */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
-                  gap: '0.75rem',
-                  marginBottom: '1.25rem',
-                  padding: '0.9rem',
-                  background: '#f8fafc',
-                  borderRadius: '8px',
-                  border: '1px solid #e2e8f0'
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Vendor Name</div>
-                  <div style={{ fontWeight: 700, color: '#0f172a' }}>{vendorHistoryData.vendorName}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Products Purchased</div>
-                  <div style={{ fontWeight: 700, color: '#0f172a' }}>{vendorHistoryData.totalProducts}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Total Quantity</div>
-                  <div style={{ fontWeight: 700, color: '#0f172a' }}>{vendorHistoryData.totalQuantity}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Total Purchase Amount</div>
-                  <div style={{ fontWeight: 700, color: '#0f172a' }}>₹{vendorHistoryData.totalPurchaseAmount.toFixed(2)}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Total Amount Paid</div>
-                  <div style={{ fontWeight: 700, color: '#047857' }}>₹{vendorHistoryData.totalAmountPaid.toFixed(2)}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Total Pending Balance</div>
-                  <div style={{ fontWeight: 700, color: vendorHistoryData.totalPendingBalance > 0 ? '#b91c1c' : '#047857' }}>
-                    ₹{vendorHistoryData.totalPendingBalance.toFixed(2)}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: '#64748b', marginBottom: '0.2rem' }}>Overall Payment Status</div>
-                  <span
-                    className="badge-note-pill"
-                    style={{
-                      backgroundColor:
-                        vendorHistoryData.overallStatus === 'Paid'
-                          ? '#ecfdf5'
-                          : vendorHistoryData.overallStatus === 'Partially Paid'
-                          ? '#eff6ff'
-                          : '#fef3c7',
-                      color:
-                        vendorHistoryData.overallStatus === 'Paid'
-                          ? '#047857'
-                          : vendorHistoryData.overallStatus === 'Partially Paid'
-                          ? '#1d4ed8'
-                          : '#b45309',
-                      border: `1px solid ${
-                        vendorHistoryData.overallStatus === 'Paid'
-                          ? '#a7f3d0'
-                          : vendorHistoryData.overallStatus === 'Partially Paid'
-                          ? '#bfdbfe'
-                          : '#fde68a'
-                      }`
-                    }}
-                  >
-                    {vendorHistoryData.overallStatus}
-                  </span>
-                </div>
-              </div>
-
-              {/* Vendor Purchase Details Table */}
-              <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#0f172a', marginBottom: '0.6rem' }}>
-                Purchase Details
-              </div>
-              <div className="table-responsive" style={{ marginBottom: '1.35rem' }}>
-                <table className="karoda-table">
-                  <thead>
-                    <tr>
-                      <th>S.No</th>
-                      <th>Purchase Date</th>
-                      <th>Product Name</th>
-                      <th>Model</th>
-                      <th style={{ textAlign: 'right' }}>Quantity</th>
-                      <th style={{ textAlign: 'right' }}>Unit Price</th>
-                      <th style={{ textAlign: 'right' }}>Total Amount</th>
-                      <th style={{ textAlign: 'right' }}>Amount Paid</th>
-                      <th style={{ textAlign: 'right' }}>Balance Amount</th>
-                      <th>Payment Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {vendorHistoryData.purchaseRows.length > 0 ? (
-                      vendorHistoryData.purchaseRows.map((row, idx) => (
-                        <tr key={row.key}>
-                          <td>{idx + 1}</td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <div>{row.purchaseDate}</div>
-                            <div style={{ fontSize: '0.72rem', color: '#6366f1' }}>{row.billingId}</div>
-                          </td>
-                          <td style={{ fontWeight: 600, color: '#0f172a' }}>{row.productName}</td>
-                          <td style={{ color: '#475569' }}>{row.model}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 600 }}>{row.qty}</td>
-                          <td style={{ textAlign: 'right' }}>₹{row.unitPrice.toFixed(2)}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 600 }}>₹{row.totalAmount.toFixed(2)}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 600, color: '#047857' }}>₹{row.amountPaid.toFixed(2)}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, color: row.balanceAmount > 0 ? '#b91c1c' : '#047857' }}>
-                            ₹{row.balanceAmount.toFixed(2)}
-                          </td>
-                          <td>
-                            <span
-                              className="badge-note-pill"
-                              style={{
-                                backgroundColor:
-                                  row.paymentStatus === 'Paid'
-                                    ? '#ecfdf5'
-                                    : row.paymentStatus === 'Partially Paid'
-                                    ? '#eff6ff'
-                                    : '#fef3c7',
-                                color:
-                                  row.paymentStatus === 'Paid'
-                                    ? '#047857'
-                                    : row.paymentStatus === 'Partially Paid'
-                                    ? '#1d4ed8'
-                                    : '#b45309',
-                                border: `1px solid ${
-                                  row.paymentStatus === 'Paid'
-                                    ? '#a7f3d0'
-                                    : row.paymentStatus === 'Partially Paid'
-                                    ? '#bfdbfe'
-                                    : '#fde68a'
-                                }`
-                              }}
-                            >
-                              {row.paymentStatus}
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan={10} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>
-                          No purchase records found for this vendor.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Payment History */}
-              <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#0f172a', marginBottom: '0.6rem' }}>
-                Payment History
-              </div>
-              {vendorHistoryData.paymentRows.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', background: '#f8fafc', borderRadius: '8px' }}>
-                  No payment transactions recorded yet. Pending balance: ₹{vendorHistoryData.totalPendingBalance.toFixed(2)}
-                </div>
-              ) : (
-                <div className="table-responsive">
-                  <table className="karoda-table">
-                    <thead>
-                      <tr>
-                        <th>Payment Date</th>
-                        <th>Billing ID</th>
-                        <th style={{ textAlign: 'right' }}>Amount Paid</th>
-                        <th>Method</th>
-                        <th style={{ textAlign: 'right' }}>Remaining Balance</th>
-                        <th>Payment Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {vendorHistoryData.paymentRows.map((p) => (
-                        <tr key={p.key}>
-                          <td style={{ whiteSpace: 'nowrap' }}>{p.paymentDate}</td>
-                          <td style={{ fontWeight: 600, color: '#4f46e5', whiteSpace: 'nowrap' }}>{p.billingId}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, color: '#047857' }}>₹{p.amountPaid.toFixed(2)}</td>
-                          <td>{p.paymentMode}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, color: p.remainingBalance > 0 ? '#b91c1c' : '#047857' }}>
-                            ₹{p.remainingBalance.toFixed(2)}
-                          </td>
-                          <td style={{ color: '#475569' }}>{p.remarks}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.1rem' }}>
-                <button type="button" className="btn-clear-link" onClick={() => setSelectedVendorHistory(null)}>
-                  Close
-                </button>
-              </div>
             </div>
           </div>
         </div>

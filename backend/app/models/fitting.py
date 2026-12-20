@@ -97,6 +97,24 @@ class Fitting(db.Model):
             if self.purchase_amount
             else round(float(purchased_qty_val or 0.0) * float(buy_price_val or 0.0), 2)
         )
+        if self.items and len(self.items) > 1:
+            total_buy_price_val = round(
+                sum(float(it.qty or 0.0) * float(it.buy_price or 0.0) for it in self.items), 2
+            )
+            total_sell_price_val = round(
+                sum(float(it.qty or 0.0) * float(it.sell_price or 0.0) for it in self.items), 2
+            )
+        else:
+            total_buy_price_val = (
+                round(float(self.total_buy_price), 2)
+                if self.total_buy_price
+                else purchase_amt_val
+            )
+            total_sell_price_val = (
+                round(float(self.total_sell_price), 2)
+                if self.total_sell_price
+                else round(float(purchased_qty_val or 0.0) * float(sell_price_val or 0.0), 2)
+            )
         billed_qty_val = (
             self.billed_qty
             if self.billed_qty is not None and self.billed_qty > 0
@@ -131,8 +149,8 @@ class Fitting(db.Model):
             'notes': self.notes or '',
             'total_qty': purchased_qty_val,
             'total_discount': discount_val,
-            'total_buy_price': purchase_amt_val,
-            'total_sell_price': self.total_sell_price or round(float(purchased_qty_val or 0.0) * float(sell_price_val or 0.0), 2),
+            'total_buy_price': total_buy_price_val,
+            'total_sell_price': total_sell_price_val,
             'subtotal_amount': self.subtotal_amount if self.subtotal_amount is not None else amount_val,
             'bill_no': self.bill_no or '',
             'bill_date': self.bill_date or '',

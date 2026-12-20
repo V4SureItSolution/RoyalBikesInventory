@@ -80,6 +80,41 @@ const computeSellingAmount = (qty, sellPrice, discount) => {
   return Math.max(0, q * s - d).toFixed(2);
 };
 
+const computeFittingPriceTotals = (row) => {
+  if (!row) return { totalBuyPrice: 0, totalSellPrice: 0 };
+  if (Array.isArray(row.items) && row.items.length > 1) {
+    const totalBuy = row.items.reduce(
+      (sum, it) => sum + (Number(it.qty || 0) * Number(it.buy_price || 0)),
+      0
+    );
+    const totalSell = row.items.reduce(
+      (sum, it) => sum + (Number(it.qty || 0) * Number(it.sell_price || 0)),
+      0
+    );
+    return {
+      totalBuyPrice: Number(totalBuy.toFixed(2)),
+      totalSellPrice: Number(totalSell.toFixed(2))
+    };
+  }
+  const qty = Number(row.purchased_qty ?? row.quantity ?? row.total_qty ?? row.items?.[0]?.qty ?? 0);
+  const unitBuy = Number(row.buy_price ?? row.items?.[0]?.buy_price ?? 0);
+  const unitSell = Number(row.sell_price ?? row.items?.[0]?.sell_price ?? 0);
+  const totalBuy =
+    row.total_buy_price !== undefined && row.total_buy_price !== null && Number(row.total_buy_price) > 0
+      ? Number(row.total_buy_price)
+      : row.purchase_amount !== undefined && row.purchase_amount !== null && Number(row.purchase_amount) > 0
+      ? Number(row.purchase_amount)
+      : qty * unitBuy;
+  const totalSell =
+    row.total_sell_price !== undefined && row.total_sell_price !== null && Number(row.total_sell_price) > 0
+      ? Number(row.total_sell_price)
+      : qty * unitSell;
+  return {
+    totalBuyPrice: Number(totalBuy.toFixed(2)),
+    totalSellPrice: Number(totalSell.toFixed(2))
+  };
+};
+
 const parseDateValue = (dateStr) => {
   if (!dateStr) return null;
   const parts = String(dateStr).trim().split(/[-/]/);
@@ -1479,6 +1514,8 @@ export const Fitting = () => {
                     <th>MODEL & PART NAME</th>
                     <th style={{ textAlign: 'right' }}>QTY</th>
                     <th style={{ textAlign: 'right' }}>BUY / SELL</th>
+                    <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>TOTAL BUY PRICE</th>
+                    <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>TOTAL SELL PRICE</th>
                     <th style={{ textAlign: 'right' }}>DISC</th>
                     <th style={{ textAlign: 'center' }}>ACTIONS</th>
                   </tr>
@@ -1489,6 +1526,7 @@ export const Fitting = () => {
                       const isBilled = row.status === 'Billed';
                       const purchasedQty = Number(row.purchased_qty ?? row.quantity ?? row.total_qty ?? 0);
                       const billedQty = Number(row.billed_qty ?? 0);
+                      const { totalBuyPrice, totalSellPrice } = computeFittingPriceTotals(row);
                       return (
                         <tr key={row.id}>
                           <td style={{ whiteSpace: 'nowrap', color: '#475569' }}>{row.fitting_date}</td>
@@ -1552,11 +1590,17 @@ export const Fitting = () => {
                               );
                             })()}
                           </td>
-                          <td style={{ textAlign: 'right', fontSize: '0.84rem' }}>
+                          <td style={{ textAlign: 'right', fontSize: '0.84rem', whiteSpace: 'nowrap' }}>
                             <div style={{ color: '#64748b' }}>B: ₹{Number(row.buy_price || 0).toFixed(2)}</div>
                             <div style={{ color: '#0f172a', fontWeight: 600 }}>S: ₹{Number(row.sell_price || 0).toFixed(2)}</div>
                           </td>
-                          <td style={{ textAlign: 'right', color: '#b45309' }}>
+                          <td style={{ textAlign: 'right', fontWeight: 600, color: '#334155', whiteSpace: 'nowrap' }}>
+                            ₹{totalBuyPrice.toFixed(2)}
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: '#047857', whiteSpace: 'nowrap' }}>
+                            ₹{totalSellPrice.toFixed(2)}
+                          </td>
+                          <td style={{ textAlign: 'right', color: '#b45309', whiteSpace: 'nowrap' }}>
                             ₹{Number(row.discount || row.total_discount || 0).toFixed(2)}
                           </td>
                           <td style={{ textAlign: 'center' }}>
@@ -1595,7 +1639,7 @@ export const Fitting = () => {
                     })
                   ) : (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                      <td colSpan={9} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                         No Fitting records found. Use the <strong>Entry</strong> tab to add a fitting purchase.
                       </td>
                     </tr>
@@ -2478,6 +2522,8 @@ export const Fitting = () => {
                 <div><span style={{ color: '#64748b' }}>Billed Qty:</span> <strong>{viewingFitting.billed_qty || 0}</strong></div>
                 <div><span style={{ color: '#64748b' }}>Buy Price:</span> <strong>₹{Number(viewingFitting.buy_price || 0).toFixed(2)}</strong></div>
                 <div><span style={{ color: '#64748b' }}>Sell Price:</span> <strong>₹{Number(viewingFitting.sell_price || 0).toFixed(2)}</strong></div>
+                <div><span style={{ color: '#64748b' }}>Total Buy Price:</span> <strong>₹{computeFittingPriceTotals(viewingFitting).totalBuyPrice.toFixed(2)}</strong></div>
+                <div><span style={{ color: '#64748b' }}>Total Sell Price:</span> <strong style={{ color: '#047857' }}>₹{computeFittingPriceTotals(viewingFitting).totalSellPrice.toFixed(2)}</strong></div>
                 <div><span style={{ color: '#64748b' }}>Discount:</span> <strong>₹{Number(viewingFitting.discount || 0).toFixed(2)}</strong></div>
                 <div><span style={{ color: '#64748b' }}>Purchase Cost:</span> <strong>₹{Number(viewingFitting.purchase_amount || 0).toFixed(2)}</strong></div>
                 <div><span style={{ color: '#64748b' }}>Amount:</span> <strong style={{ color: '#047857' }}>₹{Number(viewingFitting.amount || 0).toFixed(2)}</strong></div>

@@ -62,6 +62,17 @@ class Bill(db.Model):
         self.payment_status = 'Paid' if pending <= 0.009 else 'Pending'
 
     def to_dict(self):
+        resolved_vendor_name = (self.vendor_name or '').strip()
+        resolved_vendor_phone = self.vendor_phone or ''
+        resolved_vendor_city = self.vendor_city or ''
+        if not resolved_vendor_name and self.vendor_id:
+            from app.models.vendor import Vendor
+            vendor_obj = Vendor.query.get(self.vendor_id)
+            if vendor_obj:
+                resolved_vendor_name = (vendor_obj.name or '').strip()
+                resolved_vendor_phone = resolved_vendor_phone or (vendor_obj.phone or '')
+                resolved_vendor_city = resolved_vendor_city or (vendor_obj.city or '')
+
         items_list = [item.to_dict() for item in self.items]
         total_qty = round(sum(float(i['qty']) for i in items_list), 2)
         product_summary = ', '.join(i['product_name'] for i in items_list)
@@ -73,9 +84,9 @@ class Bill(db.Model):
             'id': self.id,
             'billing_id': self.billing_id,
             'vendor_id': self.vendor_id,
-            'vendor_name': self.vendor_name,
-            'vendor_phone': self.vendor_phone or '',
-            'vendor_city': self.vendor_city or '',
+            'vendor_name': resolved_vendor_name,
+            'vendor_phone': resolved_vendor_phone,
+            'vendor_city': resolved_vendor_city,
             'bill_date': self.bill_date,
             'payment_date': self.payment_date or '',
             'due_date': self.due_date or '',
