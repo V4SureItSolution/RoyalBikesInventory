@@ -638,6 +638,18 @@ export const Fitting = () => {
     currentPage * itemsPerPage
   );
 
+  const filteredPriceTotals = useMemo(() => {
+    return filteredFittings.reduce(
+      (acc, row) => {
+        const { totalBuyPrice, totalSellPrice } = computeFittingPriceTotals(row);
+        acc.totalBuyPrice += totalBuyPrice;
+        acc.totalSellPrice += totalSellPrice;
+        return acc;
+      },
+      { totalBuyPrice: 0, totalSellPrice: 0 }
+    );
+  }, [filteredFittings]);
+
   // Billing calculations & quantity validation
   const selectedFitting = useMemo(
     () => fittings.find((f) => String(f.id) === String(selectedBillingId)) || null,
@@ -1645,6 +1657,22 @@ export const Fitting = () => {
                     </tr>
                   )}
                 </tbody>
+                {paginatedFittings.length > 0 && (
+                  <tfoot>
+                    <tr style={{ backgroundColor: '#f8fafc', borderTop: '2px solid #e2e8f0' }}>
+                      <td colSpan={5} style={{ textAlign: 'right', fontWeight: 700, color: '#0f172a', fontSize: '0.88rem' }}>
+                        TOTAL
+                      </td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, color: '#334155', whiteSpace: 'nowrap' }}>
+                        ₹{filteredPriceTotals.totalBuyPrice.toFixed(2)}
+                      </td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, color: '#047857', whiteSpace: 'nowrap' }}>
+                        ₹{filteredPriceTotals.totalSellPrice.toFixed(2)}
+                      </td>
+                      <td colSpan={2} />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
 

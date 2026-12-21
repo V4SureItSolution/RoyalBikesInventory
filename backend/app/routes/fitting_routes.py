@@ -716,29 +716,7 @@ def cancel_fitting_bill(fitting_id):
 def delete_fitting(fitting_id):
     try:
         from app.routes.billing_routes import _sync_fitting_stocks
-        _sync_fitting_stocks()
         fitting = Fitting.query.get_or_404(fitting_id)
-        key = normalize_particulars_key(fitting.particulars)
-        stock = FittingStock.query.filter_by(particulars_key=key).with_for_update().first() if key else None
-
-        if stock:
-            purchased = float(fitting.purchased_qty or fitting.quantity or 0.0)
-            billed = float(fitting.billed_qty or 0.0) if fitting.status == 'Billed' else 0.0
-            net_unbilled_removal = round(purchased - billed, 2)
-            projected_available = round(float(stock.available_qty or 0.0) - net_unbilled_removal, 2)
-            if projected_available < 0:
-                db.session.rollback()
-                return jsonify({
-                    'success': False,
-                    'message': f'Cannot delete entry; {abs(projected_available)} units of its stock are already billed elsewhere'
-                }), 400
-            stock.total_purchased = round(max(0.0, float(stock.total_purchased or 0.0) - purchased), 2)
-            stock.total_billed = round(max(0.0, float(stock.total_billed or 0.0) - billed), 2)
-            stock.available_qty = projected_available
-            stock.refresh_alert()
-            if stock.total_purchased == 0 and stock.total_billed == 0 and stock.available_qty == 0:
-                db.session.delete(stock)
-
         db.session.delete(fitting)
         db.session.flush()
         _sync_fitting_stocks()
