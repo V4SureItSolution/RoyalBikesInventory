@@ -17,7 +17,7 @@ export const BillingPrintLayout = ({ bill }) => {
         @media print {
           @page {
             size: A4 portrait;
-            margin: 8mm;
+            margin: 0;
           }
           body * {
             visibility: hidden;
@@ -33,10 +33,13 @@ export const BillingPrintLayout = ({ bill }) => {
             flex-direction: column !important;
             width: 100% !important;
             max-width: 100% !important;
-            min-height: 277mm !important;
-            height: 277mm !important;
+            min-height: 296mm !important;
+            height: 296mm !important;
             margin: 0 !important;
-            padding: 7mm 9mm !important;
+            padding: 10mm 12mm 8mm 12mm !important;
+            border: none !important;
+            border-top: 1.5px solid #0f172a !important;
+            border-left: 1.5px solid #0f172a !important;
             box-shadow: none !important;
             break-inside: avoid !important;
             page-break-inside: avoid !important;
@@ -53,8 +56,10 @@ export const BillingPrintLayout = ({ bill }) => {
           margin: 0 auto;
           background: #ffffff;
           color: #0f172a;
-          padding: 10mm;
-          border: 1.5px solid #0f172a;
+          padding: 10mm 10mm 0 10mm;
+          border: none;
+          border-top: 1.5px solid #0f172a;
+          border-left: 1.5px solid #0f172a;
           font-family: Arial, Helvetica, sans-serif;
           font-size: 14px;
           line-height: 1.4;
