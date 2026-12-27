@@ -51,6 +51,7 @@ export const Sidebar = () => {
     { id: 'delivery-entry', title: 'Delivery-Challan Entry', path: '/delivery-challan/entry', icon: Truck, category: 'Sales' },
     { id: 'delivery-view', title: 'Delivery-Challan', path: '/delivery-challan/view', icon: Truck, category: 'Sales' },
     { id: 'fitting-entry', title: 'Fitting Entry', path: '/fitting/entry', icon: Wrench, category: 'Sales' },
+    { id: 'fitting-supplier', title: 'Fitting Supplier', path: '/fitting/supplier', icon: Wrench, category: 'Sales' },
     { id: 'billing-entry', title: 'Billing Entry', path: '/billing/entry', icon: Receipt, category: 'Sales' },
     { id: 'billing-view', title: 'Billing View', path: '/billing/view', icon: Receipt, category: 'Sales' },
     { id: 'billing-payment', title: 'Payment Tracking', path: '/billing/payment-tracking', icon: CreditCard, category: 'Sales' },
@@ -328,6 +329,13 @@ export const Sidebar = () => {
                     style={{ fontSize: '0.84rem', color: '#94a3b8', padding: '0.35rem 0.75rem', borderRadius: '4px', textDecoration: 'none' }}
                   >
                     Entry
+                  </NavLink>
+                  <NavLink
+                    to="/fitting/supplier"
+                    className={({ isActive }) => `sidebar-subnav-item ${isActive ? 'active' : ''}`}
+                    style={{ fontSize: '0.84rem', color: '#94a3b8', padding: '0.35rem 0.75rem', borderRadius: '4px', textDecoration: 'none' }}
+                  >
+                    Supplier
                   </NavLink>
                 </div>
               )}

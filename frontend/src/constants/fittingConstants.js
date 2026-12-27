@@ -1,0 +1,42 @@
+export const FITTING_SUGGESTIONS = [
+  'Crash Guard',
+  'Sump Guard',
+  'Fog Lamp Set',
+  'Backrest with Cushion',
+  'Windshield Visor',
+  'Seat Cover',
+  'Helmet',
+  'Leg Guard',
+  'Handlebar Riser',
+  'Tank Pad',
+  'Mobile Holder with Charger',
+  'Number Plate Frame',
+  'Touring Mirror Set',
+  'Pannier Rail / Saddle Stay',
+  'Alloy Wheel Set',
+  'Brake Shoe',
+  'Clutch Plate',
+  'Cable',
+  'Air Filter',
+  'Oil Filter',
+  'Brake Pad',
+  'Chain Sprocket',
+  'Clutch Cable',
+  'Lever'
+];
+
+export const BIKE_MODEL_SUGGESTIONS = [
+  'Royal Enfield Classic 350',
+  'Royal Enfield Hunter 350',
+  'Royal Enfield Meteor 350',
+  'Royal Enfield Bullet 350',
+  'Royal Enfield Himalayan 450',
+  'Royal Enfield Guerrilla 450',
+  'Royal Enfield Shotgun 650',
+  'Royal Enfield Continental GT 650',
+  'Royal Enfield Interceptor 650',
+  'Royal Enfield Super Meteor 650',
+  'Honda Activa 6G',
+  'Honda Unicorn 160',
+  'Hero Splendor Plus'
+];

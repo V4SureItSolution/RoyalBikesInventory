@@ -4,6 +4,7 @@ from flask import Blueprint, request, jsonify
 from app.extensions import db
 from app.models.fitting import Fitting, FittingItem, FittingStock, normalize_particulars_key, compute_stock_alert
 from app.models.product import Product
+from app.models.supplier import Supplier
 
 fitting_bp = Blueprint('fittings', __name__, url_prefix='/api/fittings')
 
@@ -247,10 +248,44 @@ def get_fitting_stocks():
     try:
         _recalculate_all_stocks()
         stocks = FittingStock.query.order_by(FittingStock.particulars.asc()).all()
+
+        # Map each particulars_key to distinct bike models from Fitting entries (latest first)
+        models_by_key: dict[str, list[str]] = {}
+        seen_model_keys: dict[str, set[str]] = {}
+        for f in Fitting.query.order_by(Fitting.id.desc()).all():
+            p_key = normalize_particulars_key(f.particulars)
+            m_name = ' '.join(str(f.model or f.vehicle_model or '').strip().split())
+            if not p_key or not m_name:
+                continue
+            m_lower = m_name.lower()
+            if p_key not in models_by_key:
+                models_by_key[p_key] = []
+                seen_model_keys[p_key] = set()
+            if m_lower not in seen_model_keys[p_key]:
+                seen_model_keys[p_key].add(m_lower)
+                models_by_key[p_key].append(m_name)
+
+        # Fallback to SupplierModelPart for any stock item without a model on Fitting
+        from app.models.supplier import SupplierModelPart
+        for mp in SupplierModelPart.query.all():
+            p_key = normalize_particulars_key(mp.part_name)
+            m_name = ' '.join(str(mp.bike_model or '').strip().split())
+            if not p_key or not m_name or p_key in models_by_key:
+                continue
+            models_by_key[p_key] = [m_name]
+
+        enriched = []
+        for s in stocks:
+            item = s.to_dict()
+            part_models = models_by_key.get(s.particulars_key, [])
+            item['models'] = part_models
+            item['model'] = part_models[0] if part_models else 'General'
+            enriched.append(item)
+
         return jsonify({
             'success': True,
-            'data': [s.to_dict() for s in stocks],
-            'total': len(stocks)
+            'data': enriched,
+            'total': len(enriched)
         }), 200
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)}), 500
@@ -360,14 +395,26 @@ def create_fitting():
             fitting_no = _generate_fitting_no()
 
         today_str = datetime.now().strftime('%d-%m-%Y')
-        supplier_name = str(data.get('supplier_name') or '').strip()
-        phone_number = str(data.get('phone_number') or data.get('customer_phone') or '').strip()
+        raw_supplier_id = data.get('supplier_id')
+        supplier_id = None
+        if raw_supplier_id not in (None, ''):
+            try:
+                supplier_id = int(raw_supplier_id)
+            except (ValueError, TypeError):
+                supplier_id = None
+
+        supplier_obj = Supplier.query.get(supplier_id) if supplier_id else None
+        supplier_name = str(data.get('supplier_name') or (supplier_obj.name if supplier_obj else '')).strip()
+        phone_number = str(
+            data.get('phone_number') or data.get('customer_phone') or (supplier_obj.phone if supplier_obj else '')
+        ).strip()
         model = str(data.get('model') or data.get('vehicle_model') or '').strip()
         customer_name = str(data.get('customer_name') or '').strip() or 'Walk-in Customer'
 
         fitting = Fitting(
             fitting_no=fitting_no,
             fitting_date=str(data.get('fitting_date') or today_str).strip(),
+            supplier_id=supplier_obj.id if supplier_obj else supplier_id,
             supplier_name=supplier_name,
             phone_number=phone_number,
             model=model,
@@ -500,6 +547,15 @@ def update_fitting(fitting_id):
 
         if 'fitting_date' in data and data['fitting_date'] is not None:
             fitting.fitting_date = str(data['fitting_date']).strip() or fitting.fitting_date
+        if 'supplier_id' in data:
+            raw_sid = data.get('supplier_id')
+            if raw_sid in (None, ''):
+                fitting.supplier_id = None
+            else:
+                try:
+                    fitting.supplier_id = int(raw_sid)
+                except (ValueError, TypeError):
+                    pass
         if 'supplier_name' in data and data['supplier_name'] is not None:
             fitting.supplier_name = str(data['supplier_name']).strip()
         if 'phone_number' in data and data['phone_number'] is not None:

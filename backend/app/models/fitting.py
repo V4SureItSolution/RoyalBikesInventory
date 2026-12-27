@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import text
+from sqlalchemy import text, inspect
 from app.extensions import db
 
 
@@ -11,6 +11,7 @@ class Fitting(db.Model):
     fitting_date = db.Column(db.String(20), nullable=False)
 
     # Purchase / Entry fields (simple form layout)
+    supplier_id = db.Column(db.Integer, nullable=True, index=True)
     supplier_name = db.Column(db.String(120), nullable=False, default='', index=True)
     phone_number = db.Column(db.String(20), nullable=True)
     model = db.Column(db.String(150), nullable=True)
@@ -130,6 +131,7 @@ class Fitting(db.Model):
             'id': self.id,
             'fitting_no': self.fitting_no,
             'fitting_date': self.fitting_date,
+            'supplier_id': self.supplier_id,
             'supplier_name': self.supplier_name or '',
             'phone_number': self.phone_number or self.customer_phone or '',
             'model': self.model or self.vehicle_model or '',
@@ -268,6 +270,7 @@ def normalize_particulars_key(name):
 def ensure_fitting_columns():
     """Safely add new columns to an existing SQLite fittings table without dropping data."""
     new_columns = [
+        ("supplier_id", "INTEGER"),
         ("supplier_name", "VARCHAR(120) DEFAULT ''"),
         ("phone_number", "VARCHAR(20) DEFAULT ''"),
         ("model", "VARCHAR(150) DEFAULT ''"),
@@ -299,11 +302,13 @@ def ensure_fitting_columns():
         ("tax_type", "VARCHAR(20) DEFAULT 'IGST'"),
     ]
     try:
-        rows = db.session.execute(text("PRAGMA table_info(fittings)")).fetchall()
-        existing = {row[1] for row in rows}
+        inspector = inspect(db.engine)
+        is_mysql = db.engine.dialect.name == 'mysql'
+        existing = {col['name'] for col in inspector.get_columns('fittings')}
         for col_name, col_def in new_columns:
             if col_name not in existing:
-                db.session.execute(text(f"ALTER TABLE fittings ADD COLUMN {col_name} {col_def}"))
+                ddl_def = 'TEXT NULL' if (is_mysql and col_def.upper().startswith('TEXT ')) else col_def
+                db.session.execute(text(f"ALTER TABLE fittings ADD COLUMN {col_name} {ddl_def}"))
         db.session.commit()
 
         # Backfill any legacy rows that predate the simple purchase columns
@@ -326,8 +331,7 @@ def ensure_fitting_columns():
             db.session.commit()
 
         # Ensure fitting_stocks alert/threshold columns exist on existing DBs
-        stock_cols = db.session.execute(text("PRAGMA table_info(fitting_stocks)")).fetchall()
-        existing_stock_cols = {row[1] for row in stock_cols}
+        existing_stock_cols = {col['name'] for col in inspector.get_columns('fitting_stocks')}
         if 'min_stock_level' not in existing_stock_cols:
             db.session.execute(text("ALTER TABLE fitting_stocks ADD COLUMN min_stock_level FLOAT DEFAULT 5.0"))
         if 'stock_alert' not in existing_stock_cols:

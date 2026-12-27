@@ -9,6 +9,7 @@ from app.models.delivery_challan import DeliveryChallan
 from app.models.booking_order import BookingOrder
 from app.models.fitting import Fitting, FittingItem, FittingStock
 from app.models.vendor import Vendor
+from app.models.supplier import Supplier, SupplierModelPart
 from app.models.billing import Bill, BillItem, BillPayment
 
 __all__ = [
@@ -25,6 +26,8 @@ __all__ = [
     'FittingItem',
     'FittingStock',
     'Vendor',
+    'Supplier',
+    'SupplierModelPart',
     'Bill',
     'BillItem',
     'BillPayment',

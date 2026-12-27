@@ -11,11 +11,12 @@ from app.routes.report_routes import report_bp
 from app.routes.direct_stock_routes import direct_stock_bp
 from app.routes.fitting_routes import fitting_bp
 from app.routes.vendor_routes import vendor_bp
+from app.routes.supplier_routes import supplier_bp
 from app.routes.billing_routes import billing_bp
 
 __all__ = [
     'auth_bp', 'user_bp', 'product_bp', 'customer_bp',
     'receipt_bp', 'voucher_bp', 'rtn_payment_bp',
     'delivery_challan_bp', 'booking_order_bp', 'report_bp',
-    'direct_stock_bp', 'fitting_bp', 'vendor_bp', 'billing_bp'
+    'direct_stock_bp', 'fitting_bp', 'vendor_bp', 'supplier_bp', 'billing_bp'
 ]

@@ -20,43 +20,12 @@ import {
 import { fittingService } from '../services/fittingService';
 import { customerService } from '../services/customerService';
 import { productService } from '../services/productService';
+import { supplierService } from '../services/supplierService';
+import { FITTING_SUGGESTIONS, BIKE_MODEL_SUGGESTIONS } from '../constants/fittingConstants';
 import { CustomerSearchSelect } from '../components/CustomerSearchSelect';
 import { FittingBillPrint } from '../components/VoucherPrintLayout';
+import { FittingStockPrintLayout } from '../components/FittingStockPrintLayout';
 import { getTodayDateStr, convertDateToDisplay } from '../utils/dateUtils';
-
-const FITTING_SUGGESTIONS = [
-  'Crash Guard',
-  'Sump Guard',
-  'Fog Lamp Set',
-  'Backrest with Cushion',
-  'Windshield Visor',
-  'Seat Cover',
-  'Helmet',
-  'Leg Guard',
-  'Handlebar Riser',
-  'Tank Pad',
-  'Mobile Holder with Charger',
-  'Number Plate Frame',
-  'Touring Mirror Set',
-  'Pannier Rail / Saddle Stay',
-  'Alloy Wheel Set'
-];
-
-const BIKE_MODEL_SUGGESTIONS = [
-  'Royal Enfield Classic 350',
-  'Royal Enfield Hunter 350',
-  'Royal Enfield Meteor 350',
-  'Royal Enfield Bullet 350',
-  'Royal Enfield Himalayan 450',
-  'Royal Enfield Guerrilla 450',
-  'Royal Enfield Shotgun 650',
-  'Royal Enfield Continental GT 650',
-  'Royal Enfield Interceptor 650',
-  'Royal Enfield Super Meteor 650',
-  'Honda Activa 6G',
-  'Honda Unicorn 160',
-  'Hero Splendor Plus'
-];
 
 const getStoredVendors = () => {
   try {
@@ -131,6 +100,7 @@ const parseDateValue = (dateStr) => {
 
 const createInitialEntryForm = () => ({
   fitting_date: getTodayDateStr(),
+  supplier_id: null,
   supplier_name: '',
   phone_number: '',
   model: '',
@@ -169,15 +139,19 @@ export const Fitting = () => {
 
   const [fittings, setFittings] = useState([]);
   const [fittingStocks, setFittingStocks] = useState([]);
+  const [stockSearchQuery, setStockSearchQuery] = useState('');
+  const [printingStock, setPrintingStock] = useState(false);
   const [minStockDrafts, setMinStockDrafts] = useState({});
   const [productList, setProductList] = useState([]);
   const [customerList, setCustomerList] = useState(() => customerService.getStoredCustomers());
-  const [supplierList] = useState(getStoredVendors);
+  const [supplierList, setSupplierList] = useState([]);
 
   // Entry form state (simple RTN-Payment style)
   const [editingFittingId, setEditingFittingId] = useState(null);
   const [editingFittingNo, setEditingFittingNo] = useState('');
   const [formData, setFormData] = useState(createInitialEntryForm);
+  const [showSupplierDropdown, setShowSupplierDropdown] = useState(false);
+  const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [showProductDropdown, setShowProductDropdown] = useState(false);
 
   const fittingDatePickerRef = useRef(null);
@@ -320,6 +294,67 @@ export const Fitting = () => {
     return { outOfStock, lowStock };
   }, [fittingStocks]);
 
+  const groupedAllFittingStocks = useMemo(() => {
+    const groupsMap = new Map();
+    fittingStocks.forEach((st) => {
+      const modelName = String(st.model || (Array.isArray(st.models) && st.models[0]) || 'General').trim() || 'General';
+      const key = modelName.toLowerCase();
+      if (!groupsMap.has(key)) {
+        groupsMap.set(key, { modelName, items: [] });
+      }
+      groupsMap.get(key).items.push(st);
+    });
+    return Array.from(groupsMap.values())
+      .map((g) => ({
+        ...g,
+        items: [...g.items].sort((a, b) => String(a.particulars || '').localeCompare(String(b.particulars || '')))
+      }))
+      .sort((a, b) => {
+        if (a.modelName === 'General') return 1;
+        if (b.modelName === 'General') return -1;
+        return a.modelName.localeCompare(b.modelName);
+      });
+  }, [fittingStocks]);
+
+  const totalAvailableStockAll = useMemo(() => {
+    return Number(
+      fittingStocks.reduce((sum, st) => sum + Number(st.available_qty || 0), 0).toFixed(2)
+    );
+  }, [fittingStocks]);
+
+  const groupedFilteredFittingStocks = useMemo(() => {
+    const q = stockSearchQuery.trim().toLowerCase();
+    if (!q) return groupedAllFittingStocks;
+    return groupedAllFittingStocks
+      .map((group) => {
+        const modelMatches = group.modelName.toLowerCase().includes(q);
+        if (modelMatches) return group;
+        const matchingItems = group.items.filter(
+          (st) =>
+            String(st.particulars || '').toLowerCase().includes(q) ||
+            (Array.isArray(st.models) && st.models.some((m) => String(m).toLowerCase().includes(q)))
+        );
+        return matchingItems.length > 0 ? { ...group, items: matchingItems } : null;
+      })
+      .filter(Boolean);
+  }, [groupedAllFittingStocks, stockSearchQuery]);
+
+  const totalAvailableStockFiltered = useMemo(() => {
+    return Number(
+      groupedFilteredFittingStocks
+        .reduce((sum, g) => sum + g.items.reduce((s, st) => s + Number(st.available_qty || 0), 0), 0)
+        .toFixed(2)
+    );
+  }, [groupedFilteredFittingStocks]);
+
+  const handlePrintStock = () => {
+    setPrintingStock(true);
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => setPrintingStock(false), 300);
+    }, 80);
+  };
+
   useEffect(() => {
     if (activeTab !== 'view') {
       loadFittings();
@@ -340,14 +375,28 @@ export const Fitting = () => {
       setCustomerList(list);
     };
     loadCustomers();
+    const loadSuppliers = async () => {
+      try {
+        const res = await supplierService.getSuppliers();
+        if (res && res.success && Array.isArray(res.data)) {
+          setSupplierList(res.data);
+        }
+      } catch (err) {
+        console.warn('Error loading suppliers:', err);
+      }
+    };
+    loadSuppliers();
     const handleStockSync = () => {
       loadFittings();
+      loadSuppliers();
     };
     window.addEventListener('customerUpdated', loadCustomers);
+    window.addEventListener('supplierUpdated', loadSuppliers);
     window.addEventListener('fittingStockUpdated', handleStockSync);
     window.addEventListener('focus', handleStockSync);
     return () => {
       window.removeEventListener('customerUpdated', loadCustomers);
+      window.removeEventListener('supplierUpdated', loadSuppliers);
       window.removeEventListener('fittingStockUpdated', handleStockSync);
       window.removeEventListener('focus', handleStockSync);
     };
@@ -382,11 +431,64 @@ export const Fitting = () => {
     return Array.from(seen.values());
   }, [productList, fittingStocks, formData.particulars]);
 
+  const selectedSupplierObj = useMemo(() => {
+    if (formData.supplier_id) {
+      const byId = supplierList.find((s) => s.id === formData.supplier_id);
+      if (byId) return byId;
+    }
+    const nameKey = formData.supplier_name.trim().toLowerCase();
+    if (!nameKey) return null;
+    return supplierList.find((s) => s.name.trim().toLowerCase() === nameKey) || null;
+  }, [supplierList, formData.supplier_id, formData.supplier_name]);
+
+  const supplierModelMappings = useMemo(() => {
+    if (!selectedSupplierObj || !Array.isArray(selectedSupplierObj.model_parts)) {
+      return [];
+    }
+    return selectedSupplierObj.model_parts;
+  }, [selectedSupplierObj]);
+
+  const availableModelsForEntry = useMemo(() => {
+    if (supplierModelMappings.length > 0) {
+      return supplierModelMappings.map((mp) => mp.bike_model);
+    }
+    return BIKE_MODEL_SUGGESTIONS;
+  }, [supplierModelMappings]);
+
+  const filteredEntryModels = useMemo(() => {
+    const q = formData.model.trim().toLowerCase();
+    if (!q) return availableModelsForEntry;
+    return availableModelsForEntry.filter((m) => m.toLowerCase().includes(q));
+  }, [availableModelsForEntry, formData.model]);
+
+  const availablePartsForEntry = useMemo(() => {
+    if (supplierModelMappings.length > 0) {
+      const modelKey = formData.model.trim().toLowerCase();
+      if (modelKey) {
+        const matched = supplierModelMappings.find(
+          (mp) => mp.bike_model.trim().toLowerCase() === modelKey
+        );
+        return matched ? matched.parts || [] : [];
+      }
+      const allSupplierParts = new Map();
+      supplierModelMappings.forEach((mp) => {
+        (mp.parts || []).forEach((p) => {
+          const clean = String(p || '').trim();
+          if (clean && !allSupplierParts.has(clean.toLowerCase())) {
+            allSupplierParts.set(clean.toLowerCase(), clean);
+          }
+        });
+      });
+      return Array.from(allSupplierParts.values());
+    }
+    return availableProducts;
+  }, [supplierModelMappings, formData.model, availableProducts]);
+
   const filteredEntryProducts = useMemo(() => {
     const q = formData.particulars.trim().toLowerCase();
-    if (!q) return availableProducts;
-    return availableProducts.filter((name) => name.toLowerCase().includes(q));
-  }, [availableProducts, formData.particulars]);
+    if (!q) return availablePartsForEntry;
+    return availablePartsForEntry.filter((name) => name.toLowerCase().includes(q));
+  }, [availablePartsForEntry, formData.particulars]);
 
   const selectEntryForBilling = (entry) => {
     if (!entry) return;
@@ -504,6 +606,7 @@ export const Fitting = () => {
 
     const payload = {
       fitting_date: formData.fitting_date || getTodayDateStr(),
+      supplier_id: formData.supplier_id || null,
       supplier_name: formData.supplier_name.trim(),
       phone_number: formData.phone_number.trim(),
       model: formData.model.trim(),
@@ -559,6 +662,7 @@ export const Fitting = () => {
     const disc = fitting.discount ?? fitting.total_discount ?? 0;
     setFormData({
       fitting_date: fitting.fitting_date || getTodayDateStr(),
+      supplier_id: fitting.supplier_id || null,
       supplier_name: fitting.supplier_name || '',
       phone_number: fitting.phone_number || fitting.customer_phone || '',
       model: fitting.model || fitting.vehicle_model || '',
@@ -1015,24 +1119,109 @@ export const Fitting = () => {
               </fieldset>
             </div>
 
-            {/* Supplier Name */}
-            <fieldset className="outlined-fieldset">
-              <legend className="outlined-legend">Supplier Name</legend>
-              <input
-                type="text"
-                name="supplier_name"
-                list="fitting-supplier-list"
-                value={formData.supplier_name}
-                onChange={(e) => handleEntryFieldChange('supplier_name', e.target.value)}
-                className="outlined-input"
-                placeholder="Type or select supplier name..."
-              />
-              <datalist id="fitting-supplier-list">
-                {supplierList.map((sup) => (
-                  <option key={sup} value={sup} />
-                ))}
-              </datalist>
-            </fieldset>
+            {/* Supplier Name (Searchable Dropdown) */}
+            <div style={{ position: 'relative' }}>
+              <fieldset className="outlined-fieldset">
+                <legend className="outlined-legend">Supplier Name</legend>
+                <input
+                  type="text"
+                  name="supplier_name"
+                  autoComplete="off"
+                  value={formData.supplier_name}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const exactMatch = supplierList.find(
+                      (s) => s.name.toLowerCase() === val.trim().toLowerCase()
+                    );
+                    setFormData((prev) => ({
+                      ...prev,
+                      supplier_name: val,
+                      supplier_id: exactMatch ? exactMatch.id : null,
+                      phone_number: exactMatch ? (exactMatch.phone || '') : prev.phone_number
+                    }));
+                    setShowSupplierDropdown(true);
+                  }}
+                  onFocus={() => setShowSupplierDropdown(true)}
+                  onBlur={() => setTimeout(() => setShowSupplierDropdown(false), 180)}
+                  className="outlined-input"
+                  placeholder="Search or select supplier..."
+                />
+              </fieldset>
+              {showSupplierDropdown && (() => {
+                const q = formData.supplier_name.trim().toLowerCase();
+                const filteredSuppliers = supplierList.filter((sup) =>
+                  !q || sup.name.toLowerCase().includes(q)
+                );
+                return (
+                  <div style={{
+                    position: 'absolute',
+                    top: '100%',
+                    left: 0,
+                    right: 0,
+                    zIndex: 55,
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '8px',
+                    boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                    marginTop: '4px',
+                    maxHeight: '220px',
+                    overflowY: 'auto'
+                  }}>
+                    {filteredSuppliers.length > 0 ? (
+                      filteredSuppliers.map((sup) => (
+                        <div
+                          key={sup.id}
+                          onMouseDown={() => {
+                            const hasMappings = Array.isArray(sup.model_parts) && sup.model_parts.length > 0;
+                            setFormData((prev) => {
+                              const modelStillValid = hasMappings
+                                ? sup.model_parts.some(
+                                    (mp) => mp.bike_model.toLowerCase() === prev.model.trim().toLowerCase()
+                                  )
+                                : true;
+                              return {
+                                ...prev,
+                                supplier_id: sup.id,
+                                supplier_name: sup.name,
+                                phone_number: sup.phone || '',
+                                model: modelStillValid ? prev.model : '',
+                                particulars: modelStillValid ? prev.particulars : ''
+                              };
+                            });
+                            setShowSupplierDropdown(false);
+                          }}
+                          style={{
+                            padding: '0.6rem 0.9rem',
+                            borderBottom: '1px solid #f1f5f9',
+                            cursor: 'pointer',
+                            backgroundColor: formData.supplier_id === sup.id ? '#f0fdf4' : '#ffffff'
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
+                          onMouseLeave={(e) => (
+                            e.currentTarget.style.backgroundColor =
+                              formData.supplier_id === sup.id ? '#f0fdf4' : '#ffffff'
+                          )}
+                        >
+                          <div style={{ fontWeight: 600, fontSize: '0.88rem', color: '#0f172a' }}>
+                            {sup.name}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.1rem' }}>
+                            {sup.phone ? `Phone: ${sup.phone}` : 'No phone'}
+                            {sup.contact_person ? ` • Contact: ${sup.contact_person}` : ''}
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div style={{ padding: '0.75rem 0.9rem', fontSize: '0.84rem', color: '#64748b' }}>
+                        {supplierList.length === 0
+                          ? 'No suppliers saved yet. Add suppliers under Fitting → Supplier.'
+                          : `No suppliers matching "${formData.supplier_name.trim()}".`}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
 
             {/* Phone Number */}
             <fieldset className="outlined-fieldset">
@@ -1050,24 +1239,96 @@ export const Fitting = () => {
               />
             </fieldset>
 
-            {/* Model */}
-            <fieldset className="outlined-fieldset">
-              <legend className="outlined-legend">Model</legend>
-              <input
-                type="text"
-                name="model"
-                list="fitting-bike-models"
-                value={formData.model}
-                onChange={(e) => handleEntryFieldChange('model', e.target.value)}
-                className="outlined-input"
-                placeholder="e.g. Royal Enfield Classic 350"
-              />
-              <datalist id="fitting-bike-models">
-                {BIKE_MODEL_SUGGESTIONS.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
-            </fieldset>
+            {/* Model (Searchable Dropdown filtered by selected Supplier) */}
+            <div style={{ position: 'relative' }}>
+              <fieldset className="outlined-fieldset">
+                <legend className="outlined-legend">Model</legend>
+                <input
+                  type="text"
+                  name="model"
+                  autoComplete="off"
+                  value={formData.model}
+                  onFocus={() => setShowModelDropdown(true)}
+                  onBlur={() => setTimeout(() => setShowModelDropdown(false), 180)}
+                  onChange={(e) => {
+                    handleEntryFieldChange('model', e.target.value);
+                    setShowModelDropdown(true);
+                  }}
+                  className="outlined-input"
+                  placeholder={
+                    supplierModelMappings.length > 0
+                      ? 'Select model supplied by this supplier...'
+                      : 'e.g. Royal Enfield Classic 350'
+                  }
+                />
+              </fieldset>
+              {showModelDropdown && (
+                <div style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  zIndex: 45,
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '8px',
+                  boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
+                  marginTop: '4px',
+                  maxHeight: '220px',
+                  overflowY: 'auto'
+                }}>
+                  {filteredEntryModels.length > 0 ? (
+                    filteredEntryModels.map((modelName) => {
+                      const mappedRow = supplierModelMappings.find(
+                        (mp) => mp.bike_model.toLowerCase() === modelName.toLowerCase()
+                      );
+                      return (
+                        <div
+                          key={modelName}
+                          onMouseDown={() => {
+                            setFormData((prev) => {
+                              const partStillValid = mappedRow
+                                ? (mappedRow.parts || []).some(
+                                    (p) => p.toLowerCase() === prev.particulars.trim().toLowerCase()
+                                  )
+                                : true;
+                              return {
+                                ...prev,
+                                model: modelName,
+                                particulars: partStillValid ? prev.particulars : ''
+                              };
+                            });
+                            setShowModelDropdown(false);
+                          }}
+                          style={{
+                            padding: '0.55rem 0.9rem',
+                            borderBottom: '1px solid #f1f5f9',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: '0.88rem'
+                          }}
+                          onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f8fafc'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ffffff'; }}
+                        >
+                          <span style={{ fontWeight: 600, color: '#0f172a' }}>{modelName}</span>
+                          {mappedRow && (
+                            <span style={{ fontSize: '0.74rem', color: '#4f46e5', fontWeight: 600 }}>
+                              {(mappedRow.parts || []).length} {(mappedRow.parts || []).length === 1 ? 'part' : 'parts'}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div style={{ padding: '0.65rem 0.9rem', fontSize: '0.84rem', color: '#64748b' }}>
+                      No matching models{supplierModelMappings.length > 0 ? ' for this supplier' : ''}.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Products / Part Name (Manual Entry + Autocomplete) */}
             <div style={{ position: 'relative' }}>
@@ -1266,18 +1527,98 @@ export const Fitting = () => {
 
         {/* Live Available Fitting Stock Overview */}
         {fittingStocks.length > 0 && (
-          <div className="table-card" style={{ marginTop: '2rem', maxWidth: '750px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.9rem 1.25rem', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
-              <h3 style={{ fontSize: '0.96rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                Available Fitting Stock
-              </h3>
-              <span className="badge-note-pill">{fittingStocks.length} products</span>
+          <div className="table-card" style={{ marginTop: '2rem', maxWidth: '880px' }}>
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '0.9rem 1.25rem',
+              borderBottom: '1px solid #e2e8f0',
+              background: '#f8fafc',
+              flexWrap: 'wrap',
+              gap: '0.75rem'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <h3 style={{ fontSize: '0.96rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                  Available Fitting Stock
+                </h3>
+                <span className="badge-note-pill">
+                  {fittingStocks.length} {fittingStocks.length === 1 ? 'part' : 'parts'}
+                </span>
+                <span
+                  className="badge-note-pill"
+                  style={{ backgroundColor: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', fontWeight: 700 }}
+                >
+                  {stockSearchQuery.trim()
+                    ? `Filtered Stock: ${totalAvailableStockFiltered} | Total Available Stock: ${totalAvailableStockAll}`
+                    : `Total Available Stock: ${totalAvailableStockAll}`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handlePrintStock}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  padding: '0.45rem 0.9rem',
+                  borderRadius: '6px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#0f172a',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <Printer size={15} />
+                Print Stock
+              </button>
             </div>
+
+            {/* Search Bar */}
+            <div style={{ padding: '0.75rem 1.25rem', borderBottom: '1px solid #e2e8f0', background: '#ffffff' }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                border: '1px solid #cbd5e1',
+                borderRadius: '8px',
+                padding: '0.45rem 0.75rem',
+                backgroundColor: '#f8fafc'
+              }}>
+                <Search size={16} color="#64748b" />
+                <input
+                  type="text"
+                  value={stockSearchQuery}
+                  onChange={(e) => setStockSearchQuery(e.target.value)}
+                  placeholder="Search by Model Name or Part Name..."
+                  style={{
+                    border: 'none',
+                    outline: 'none',
+                    background: 'transparent',
+                    width: '100%',
+                    fontSize: '0.88rem',
+                    color: '#0f172a'
+                  }}
+                />
+                {stockSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setStockSearchQuery('')}
+                    style={{ border: 'none', background: 'transparent', color: '#64748b', cursor: 'pointer', display: 'flex' }}
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="table-responsive">
               <table className="karoda-table">
                 <thead>
                   <tr>
-                    <th>PARTICULARS</th>
+                    <th>MODEL / PARTICULARS</th>
                     <th style={{ textAlign: 'right' }}>PURCHASED</th>
                     <th style={{ textAlign: 'right' }}>BILLED</th>
                     <th style={{ textAlign: 'right' }}>MIN LEVEL</th>
@@ -1286,34 +1627,68 @@ export const Fitting = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {fittingStocks.map((st) => {
-                    const isOut = Number(st.available_qty) <= 0;
-                    const isLow = !isOut && Number(st.available_qty) < Number(st.min_stock_level ?? 5);
-                    return (
-                      <tr key={st.id || st.particulars_key}>
-                        <td style={{ fontWeight: 600 }}>{st.particulars}</td>
-                        <td style={{ textAlign: 'right' }}>{st.total_purchased}</td>
-                        <td style={{ textAlign: 'right', color: '#64748b' }}>{st.total_billed}</td>
-                        <td style={{ textAlign: 'right', color: '#64748b' }}>{st.min_stock_level ?? 5}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: isOut ? '#b91c1c' : isLow ? '#d97706' : '#047857' }}>
-                          {st.available_qty}
-                        </td>
-                        <td>
-                          <span
-                            className="badge-note-pill"
-                            style={{
-                              backgroundColor: isOut ? '#fef2f2' : isLow ? '#fffbeb' : '#ecfdf5',
-                              color: isOut ? '#b91c1c' : isLow ? '#b45309' : '#047857',
-                              border: `1px solid ${isOut ? '#fecaca' : isLow ? '#fde68a' : '#a7f3d0'}`
-                            }}
-                          >
-                            {isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {groupedFilteredFittingStocks.length > 0 ? (
+                    groupedFilteredFittingStocks.map((group) => (
+                      <React.Fragment key={group.modelName}>
+                        <tr style={{ backgroundColor: '#f1f5f9' }}>
+                          <td colSpan={6} style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.88rem' }}>
+                            {group.modelName}
+                          </td>
+                        </tr>
+                        {group.items.map((st) => {
+                          const isOut = Number(st.available_qty) <= 0;
+                          const isLow = !isOut && Number(st.available_qty) < Number(st.min_stock_level ?? 5);
+                          return (
+                            <tr key={st.id || st.particulars_key}>
+                              <td style={{ paddingLeft: '1.75rem', fontWeight: 600, color: '#1e293b' }}>
+                                ↳ {st.particulars}
+                              </td>
+                              <td style={{ textAlign: 'right' }}>{st.total_purchased}</td>
+                              <td style={{ textAlign: 'right', color: '#64748b' }}>{st.total_billed}</td>
+                              <td style={{ textAlign: 'right', color: '#64748b' }}>{st.min_stock_level ?? 5}</td>
+                              <td style={{ textAlign: 'right', fontWeight: 700, color: isOut ? '#b91c1c' : isLow ? '#d97706' : '#047857' }}>
+                                {st.available_qty}
+                              </td>
+                              <td>
+                                <span
+                                  className="badge-note-pill"
+                                  style={{
+                                    backgroundColor: isOut ? '#fef2f2' : isLow ? '#fffbeb' : '#ecfdf5',
+                                    color: isOut ? '#b91c1c' : isLow ? '#b45309' : '#047857',
+                                    border: `1px solid ${isOut ? '#fecaca' : isLow ? '#fde68a' : '#a7f3d0'}`
+                                  }}
+                                >
+                                  {isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                        No matching stock records found for "{stockSearchQuery.trim()}".
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
+                {groupedFilteredFittingStocks.length > 0 && (
+                  <tfoot>
+                    <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
+                      <td colSpan={4} style={{ textAlign: 'right', color: '#334155', fontSize: '0.86rem' }}>
+                        {stockSearchQuery.trim()
+                          ? `Filtered Available Stock (Overall Total: ${totalAvailableStockAll}):`
+                          : 'Total Available Stock:'}
+                      </td>
+                      <td style={{ textAlign: 'right', color: '#047857', fontSize: '0.95rem' }}>
+                        {stockSearchQuery.trim() ? totalAvailableStockFiltered : totalAvailableStockAll}
+                      </td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </div>
@@ -2734,6 +3109,15 @@ export const Fitting = () => {
               />
             </div>
           </div>
+        </div>
+      )}
+      {printingStock && (
+        <div className="print-only">
+          <FittingStockPrintLayout
+            groupedStocks={groupedAllFittingStocks}
+            totalAvailableStock={totalAvailableStockAll}
+            totalItems={fittingStocks.length}
+          />
         </div>
       )}
     </div>

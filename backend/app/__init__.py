@@ -65,6 +65,7 @@ def create_app(config_name=None):
     from app.routes.direct_stock_routes import direct_stock_bp
     from app.routes.fitting_routes import fitting_bp
     from app.routes.vendor_routes import vendor_bp
+    from app.routes.supplier_routes import supplier_bp
     from app.routes.billing_routes import billing_bp
 
     app.register_blueprint(auth_bp)
@@ -81,6 +82,7 @@ def create_app(config_name=None):
     app.register_blueprint(direct_stock_bp)
     app.register_blueprint(fitting_bp)
     app.register_blueprint(vendor_bp)
+    app.register_blueprint(supplier_bp)
     app.register_blueprint(billing_bp)
 
     # Global Error Handlers
