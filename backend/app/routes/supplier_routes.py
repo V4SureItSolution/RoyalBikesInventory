@@ -1,3 +1,4 @@
+import re
 # pyrefly: ignore[missing-import]
 from flask import Blueprint, request, jsonify
 from app.extensions import db
@@ -8,6 +9,10 @@ supplier_bp = Blueprint('suppliers', __name__, url_prefix='/api/suppliers')
 
 def _normalize_text(value):
     return ' '.join(str(value or '').strip().split())
+
+
+def _is_valid_phone(phone):
+    return bool(re.fullmatch(r'\d{10}', str(phone or '').strip()))
 
 
 def _sync_supplier_model_parts(supplier, raw_model_parts):
@@ -99,6 +104,8 @@ def create_supplier():
             return jsonify({'success': False, 'message': 'Supplier Name is required'}), 400
         if not phone:
             return jsonify({'success': False, 'message': 'Phone Number is required'}), 400
+        if not _is_valid_phone(phone):
+            return jsonify({'success': False, 'message': 'Phone Number must be exactly 10 digits'}), 400
 
         existing = Supplier.query.filter(db.func.lower(Supplier.name) == name.lower()).first()
         if existing:
@@ -145,6 +152,8 @@ def update_supplier(supplier_id):
             return jsonify({'success': False, 'message': 'Supplier Name is required'}), 400
         if not phone:
             return jsonify({'success': False, 'message': 'Phone Number is required'}), 400
+        if not _is_valid_phone(phone):
+            return jsonify({'success': False, 'message': 'Phone Number must be exactly 10 digits'}), 400
 
         duplicate = Supplier.query.filter(
             db.func.lower(Supplier.name) == name.lower(),
@@ -171,6 +180,30 @@ def update_supplier(supplier_id):
             'success': True,
             'data': supplier.to_dict(),
             'message': f'Supplier "{supplier.name}" updated successfully'
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+
+@supplier_bp.route('/<int:supplier_id>/model-parts', methods=['PUT'])
+def update_supplier_model_parts(supplier_id):
+    try:
+        supplier = Supplier.query.get(supplier_id)
+        if not supplier:
+            return jsonify({'success': False, 'message': 'Supplier not found'}), 404
+
+        data = request.get_json() or {}
+        raw_model_parts = data.get('model_parts')
+        if raw_model_parts is None or not isinstance(raw_model_parts, list):
+            return jsonify({'success': False, 'message': 'model_parts list is required'}), 400
+
+        _sync_supplier_model_parts(supplier, raw_model_parts)
+        db.session.commit()
+        return jsonify({
+            'success': True,
+            'data': supplier.to_dict(),
+            'message': f'Bike models & supplied parts updated for "{supplier.name}"'
         }), 200
     except Exception as e:
         db.session.rollback()

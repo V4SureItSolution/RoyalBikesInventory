@@ -8,7 +8,8 @@ import { RtnPayment } from './pages/RtnPayment';
 import { DeliveryChallan } from './pages/DeliveryChallan';
 import { BookingOrder } from './pages/BookingOrder';
 import { Fitting } from './pages/Fitting';
-import { FittingSupplier } from './pages/FittingSupplier';
+import { SupplierRegistration } from './pages/SupplierRegistration';
+import { BikeModelsParts } from './pages/BikeModelsParts';
 import { Billing } from './pages/Billing';
 import { CurrentStockReport } from './pages/CurrentStockReport';
 import { DayBookReport } from './pages/DayBookReport';
@@ -56,7 +57,9 @@ export const AppRoutes = () => {
           <Route path="/delivery-challan/view" element={<DeliveryChallan />} />
           <Route path="/fitting" element={<Fitting />} />
           <Route path="/fitting/entry" element={<Fitting />} />
-          <Route path="/fitting/supplier" element={<FittingSupplier />} />
+          <Route path="/fitting/supplier" element={<SupplierRegistration />} />
+          <Route path="/fitting/supplier-registration" element={<SupplierRegistration />} />
+          <Route path="/fitting/bike-models" element={<BikeModelsParts />} />
           <Route path="/fitting/view" element={<Fitting />} />
           <Route path="/fitting/billing" element={<Navigate to="/billing/entry" replace />} />
           <Route path="/billing" element={<Billing />} />

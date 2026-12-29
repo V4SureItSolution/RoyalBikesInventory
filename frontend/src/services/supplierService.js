@@ -35,6 +35,17 @@ export const supplierService = {
     return res;
   },
 
+  async updateSupplierModelParts(id, modelParts) {
+    const res = await fetchWithAuth(API_ENDPOINTS.SUPPLIERS.MODEL_PARTS(id), {
+      method: 'PUT',
+      body: JSON.stringify({ model_parts: modelParts })
+    });
+    if (res && res.success) {
+      notifySupplierChange();
+    }
+    return res;
+  },
+
   async deleteSupplier(id) {
     const res = await fetchWithAuth(API_ENDPOINTS.SUPPLIERS.BY_ID(id), {
       method: 'DELETE'

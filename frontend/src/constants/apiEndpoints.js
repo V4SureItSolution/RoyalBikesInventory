@@ -57,7 +57,8 @@ export const API_ENDPOINTS = {
   },
   SUPPLIERS: {
     BASE: `${API_BASE_URL}/suppliers`,
-    BY_ID: (id) => `${API_BASE_URL}/suppliers/${id}`
+    BY_ID: (id) => `${API_BASE_URL}/suppliers/${id}`,
+    MODEL_PARTS: (id) => `${API_BASE_URL}/suppliers/${id}/model-parts`
   },
   BILLING: {
     BASE: `${API_BASE_URL}/billing`,

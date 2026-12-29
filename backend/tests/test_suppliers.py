@@ -139,3 +139,46 @@ class TestSuppliers(unittest.TestCase):
         self.assertEqual(fetched_fit['phone_number'], '9988776655')
         self.assertEqual(fetched_fit['model'], 'Royal Enfield Classic 350')
         self.assertEqual(fetched_fit['particulars'], 'Brake Shoe')
+
+    def test_phone_10_digit_validation_and_separate_model_parts_endpoint(self):
+        # Reject < 10 digits, > 10 digits, and non-digit characters
+        for bad_phone in ['12345', '12345678901', '98765abc10', '98765-4321']:
+            res = self.client.post('/api/suppliers', json={
+                'name': 'Test Phone Supplier',
+                'phone': bad_phone
+            })
+            self.assertEqual(res.status_code, 400, f'Expected 400 for phone {bad_phone}')
+
+        # Create valid supplier with 10-digit phone
+        create_resp = self.client.post('/api/suppliers', json={
+            'name': 'Metro Spares',
+            'phone': '9876543210',
+            'contact_person': 'Karthik'
+        })
+        self.assertEqual(create_resp.status_code, 201)
+        sup_id = create_resp.json['data']['id']
+
+        # Update via dedicated model-parts endpoint
+        mp_resp = self.client.put(f'/api/suppliers/{sup_id}/model-parts', json={
+            'model_parts': [
+                {'bike_model': 'Honda Activa 6G', 'parts': ['Bumper', 'Side Stand']}
+            ]
+        })
+        self.assertEqual(mp_resp.status_code, 200)
+        self.assertEqual(len(mp_resp.json['data']['model_parts']), 1)
+
+        # Updating supplier profile without model_parts preserves existing model_parts
+        bad_upd = self.client.put(f'/api/suppliers/{sup_id}', json={
+            'name': 'Metro Spares',
+            'phone': '12345'
+        })
+        self.assertEqual(bad_upd.status_code, 400)
+
+        upd_resp = self.client.put(f'/api/suppliers/{sup_id}', json={
+            'name': 'Metro Spares Updated',
+            'phone': '9123456789',
+            'contact_person': 'Karthik R'
+        })
+        self.assertEqual(upd_resp.status_code, 200)
+        self.assertEqual(upd_resp.json['data']['phone'], '9123456789')
+        self.assertEqual(len(upd_resp.json['data']['model_parts']), 1)
