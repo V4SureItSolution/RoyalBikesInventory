@@ -11,13 +11,44 @@ export const BillingPrintLayout = ({ bill }) => {
   const taxAmount = Number(bill.tax_amount || 0);
   const grandTotal = Number(bill.grand_total || 0);
 
+  const densityClass =
+    items.length > 26
+      ? ' billing-ultra-dense'
+      : items.length > 18
+      ? ' billing-very-dense'
+      : items.length > 8
+      ? ' billing-dense'
+      : '';
+
   return (
-    <div className="billing-a4-sheet">
+    <div className={`billing-a4-sheet${densityClass}`}>
       <style>{`
         @media print {
           @page {
             size: A4 portrait;
             margin: 0;
+          }
+          html, body {
+            width: 210mm !important;
+            height: 285mm !important;
+            max-height: 285mm !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+            background: #ffffff !important;
+          }
+          #root,
+          .karoda-app,
+          .karoda-main,
+          .workspace-container,
+          .modal-overlay,
+          .printable-receipt-card,
+          .fitting-print-preview-scroll {
+            height: 285mm !important;
+            max-height: 285mm !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: hidden !important;
           }
           body * {
             visibility: hidden;
@@ -26,25 +57,57 @@ export const BillingPrintLayout = ({ bill }) => {
             visibility: visible;
           }
           .billing-a4-sheet {
-            position: absolute;
-            left: 0;
-            top: 0;
+            position: fixed !important;
+            left: 0 !important;
+            top: 0 !important;
             display: flex !important;
             flex-direction: column !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            min-height: 296mm !important;
-            height: 296mm !important;
+            width: 210mm !important;
+            max-width: 210mm !important;
+            min-height: 280mm !important;
+            height: 280mm !important;
+            max-height: 280mm !important;
             margin: 0 !important;
-            padding: 10mm 12mm 8mm 12mm !important;
+            padding: 6mm 10mm 5mm 10mm !important;
             border: none !important;
             border-top: 1.5px solid #0f172a !important;
             border-left: 1.5px solid #0f172a !important;
             box-shadow: none !important;
+            overflow: hidden !important;
             break-inside: avoid !important;
             page-break-inside: avoid !important;
+            break-after: avoid !important;
+            page-break-after: avoid !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+          }
+          .billing-table-wrap {
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            margin-top: 6px !important;
+            overflow: hidden !important;
+          }
+          .billing-a4-table {
+            height: auto !important;
+            min-height: 0 !important;
+          }
+          .billing-a4-sheet.billing-dense .billing-a4-table th,
+          .billing-a4-sheet.billing-dense .billing-a4-table td {
+            padding: 4px 5px !important;
+            font-size: 10px !important;
+            line-height: 1.25 !important;
+          }
+          .billing-a4-sheet.billing-very-dense .billing-a4-table th,
+          .billing-a4-sheet.billing-very-dense .billing-a4-table td {
+            padding: 2.5px 4px !important;
+            font-size: 9px !important;
+            line-height: 1.15 !important;
+          }
+          .billing-a4-sheet.billing-ultra-dense .billing-a4-table th,
+          .billing-a4-sheet.billing-ultra-dense .billing-a4-table td {
+            padding: 1.5px 3px !important;
+            font-size: 8px !important;
+            line-height: 1.1 !important;
           }
         }
         .billing-a4-sheet {
@@ -86,7 +149,7 @@ export const BillingPrintLayout = ({ bill }) => {
           border-left: 1px solid #94a3b8;
           border-right: 1px solid #94a3b8;
           padding: 7px 6px;
-          font-size: 13.5px;
+          font-size: 11.5px;
           word-wrap: break-word;
           overflow-wrap: break-word;
         }
@@ -185,13 +248,13 @@ export const BillingPrintLayout = ({ bill }) => {
       <div className="billing-table-wrap">
         <table className="billing-a4-table">
           <colgroup>
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '17%' }} />
-            <col style={{ width: '26%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '12.5%' }} />
-            <col style={{ width: '16%' }} />
-            <col style={{ width: '14.5%' }} />
+            <col style={{ width: '5.5%' }} />
+            <col style={{ width: '13.5%' }} />
+            <col style={{ width: '39%' }} />
+            <col style={{ width: '6%' }} />
+            <col style={{ width: '11%' }} />
+            <col style={{ width: '13%' }} />
+            <col style={{ width: '12%' }} />
           </colgroup>
           <thead>
             <tr>
@@ -209,7 +272,7 @@ export const BillingPrintLayout = ({ bill }) => {
               <tr key={item.id || idx} className="billing-item-row">
                 <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{idx + 1}.</td>
                 <td style={{ color: '#475569' }}>{item.model_name || '—'}</td>
-                <td style={{ fontWeight: 600 }}>{item.product_name}</td>
+                <td style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.product_name}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{Number(item.qty || 0).toFixed(2).replace(/\.00$/, '')}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{Number(item.unit_price || 0).toFixed(2)}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{Number(item.discount || 0).toFixed(2)}</td>
@@ -315,8 +378,19 @@ export const BillingPrintLayout = ({ bill }) => {
         </div>
 
         {/* Footer tagline */}
-        <div style={{ marginTop: '18px', textAlign: 'center', fontSize: '14px', fontWeight: 700, color: '#0f172a', letterSpacing: '0.05em', borderTop: '1px solid #cbd5e1', paddingTop: '10px' }}>
-          ⭐ Best Quality ⭐ Best Performance
+        <div
+          style={{
+            marginTop: '18px',
+            textAlign: 'center',
+            fontSize: '14px',
+            fontWeight: 700,
+            color: '#0f172a',
+            letterSpacing: '0.05em',
+            borderTop: '1px solid #cbd5e1',
+            paddingTop: '10px'
+          }}
+        >
+          ⭐ Best Quality⭐ Best Performance ⭐
         </div>
       </div>
     </div>
